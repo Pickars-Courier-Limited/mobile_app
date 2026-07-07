@@ -2,43 +2,75 @@
   "expo": {
     "name": "Pickars",
     "slug": "Pickars",
-    "version": "1.0.0",
+    "version": "16.1.0", // ← Must be higher than 16.0.0
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pickars",
     "userInterfaceStyle": "automatic",
+    "notification": {
+      "icon": "./assets/images/icon.png",
+      "iosDisplayInForeground": true
+    },
     "ios": {
-      "icon": "./assets/expo.icon"
+      "bundleIdentifier": "com.pickars.app",
+      "deploymentTarget": "16.4",
+      "buildNumber": "21",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": ["remote-notification"]
+      }
     },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/icon.png"
       },
-      "predictiveBackGestureEnabled": false
+      "package": "com.pickars.app",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/icon.png"
     },
     "plugins": [
       "expo-router",
+      [
+        "react-native-maps",
+        {
+          "androidGoogleMapsApiKey": "AIzaSyDEA03t46Rxy4uqPY7hcQmqyfU7uPpkh2c",
+          "iosGoogleMapsApiKey": "AIzaSyDEA03t46Rxy4uqPY7hcQmqyfU7uPpkh2c"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "requestLocationPermission": "Allow this app to access your location."
+        }
+      ],
       [
         "expo-splash-screen",
         {
           "backgroundColor": "#208AEF",
           "android": {
-            "image": "./assets/images/splash-icon.png",
+            "image": "./assets/images/icon.png",
             "imageWidth": 76
           }
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1e80e507-8b8e-4ee9-896a-a81a420df331"
+      }
+    },
+    "owner": "boring-thinkers"
   }
 }
