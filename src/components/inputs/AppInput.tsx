@@ -1,29 +1,30 @@
+import { tbd, tbg, tc, themedSheet } from "@/theme/themedSheet";
 import { useTheme } from "@/contexts/ThemeContext";
-import React from "react";
 import { TextInput, TextInputProps, StyleSheet } from "react-native";
 
-export const AppInput: React.FC<TextInputProps> = (props) => {
+export const AppInput: React.FC<TextInputProps> = (props: any) => {
   const { theme, isDark } = useTheme();
 
   return (
     <TextInput
-      style={[
+      style={[[{ fontFamily: "Lufga-Regular" }, [
         styles.input,
         {
-          backgroundColor: isDark ? "#ffffff12" : "transparent",
+          backgroundColor: tbg(isDark ? "#121212" : "transparent", "transparent"),
           color: theme.text,
           borderColor: theme.gray + 80,
           padding: 16,
           borderWidth: isDark ? 0 : 0.5,
         },
-      ]}
+      ]], { letterSpacing: 0 }]}
       placeholderTextColor={theme.inputPlaceholder}
+      keyboardAppearance={isDark ? "dark" : "light"}
       {...props}
     />
   );
 };
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   input: {
     paddingHorizontal: 16,
     paddingVertical: 16,

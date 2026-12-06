@@ -1,19 +1,24 @@
-import React, {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  ReactNode,
-} from "react";
+import { syncVoipToken } from "@/services/calls/nativeCallUI";
+import React, { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import {
   getAuthToken,
   getUser,
+  removeAuthToken,
   saveAuthToken,
   saveUser,
-  removeAuthToken,
-} from "@/api/authStorage"; // adjust path
+} from "@/services/storage/authStorage";
+import { sessionEvents } from "@/services/session/sessionEvents";
+import {
+  linkDeviceToUser,
+  onPushTokenRefresh,
+  registerDeviceAnonymously,
+  unlinkDevice,
+} from "@/services/push/pushNotifications";
+import { isTokenUsable } from "@/utils/jwt";
+import { useAppDispatch } from "@/store/hooks";
+import { resetSession } from "@/store";
 
-type User = any; // Replace with your actual User type
+type User = any;
 
 type AuthContextType = {
   token: string | null;
@@ -36,55 +41,80 @@ export const useAuth = () => {
 };
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
+  const dispatch = useAppDispatch();
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load auth state on mount
+  // Whoever ends the session (401 interceptor, expired token, logout button),
+  // reset in-memory auth + Redux state.
+  useEffect(
+    () =>
+      sessionEvents.onLogout(() => {
+        setToken(null);
+        setUser(null);
+        dispatch(resetSession());
+      }),
+    [dispatch]
+  );
+
+  // On launch: restore the session only if the token is present and unexpired.
   useEffect(() => {
-    const loadAuth = async () => {
+    (async () => {
       try {
         const storedToken = await getAuthToken();
         const storedUser = await getUser();
 
-        setToken(storedToken);
-        setUser(storedUser);
+        if (storedToken && isTokenUsable(storedToken) && storedUser) {
+          setToken(storedToken);
+          setUser(storedUser);
+          linkDeviceToUser();
+          syncVoipToken();
+        } else if (storedToken || storedUser) {
+          // Stale or partial session → wipe it and go to login.
+          await removeAuthToken();
+        }
       } catch (err) {
         console.error("Failed to load auth state:", err);
       } finally {
         setIsLoading(false);
       }
-    };
-
-    loadAuth();
+    })();
   }, []);
 
-  const login = async (newToken: string, userData?: User) => {
-    try {
-      await saveAuthToken(newToken);
-      if (userData) {
-        await saveUser(userData);
-      }
+  // Expo push token rotated → register it again (and re-link while signed in).
+  useEffect(
+    () =>
+      onPushTokenRefresh(() => {
+        registerDeviceAnonymously();
+        if (token) {
+          linkDeviceToUser();
+          syncVoipToken();
+        }
+      }),
+    [token]
+  );
 
-      setToken(newToken);
-      setUser(userData || null);
-    } catch (err) {
-      console.error("Login failed:", err);
-      throw err;
-    }
-  };
+  const login = useCallback(async (newToken: string, userData?: User) => {
+    await saveAuthToken(newToken);
+    if (userData) await saveUser(userData);
+    setToken(newToken);
+    setUser(userData || null);
+    // Attach this device's push token to the account (no duplicates server-side).
+    linkDeviceToUser();
+    syncVoipToken();
+  }, []);
 
-  const logout = async () => {
-    await removeAuthToken(); // This already redirects in your current code
-    setToken(null);
-    setUser(null);
-  };
+  const logout = useCallback(async () => {
+    await unlinkDevice();
+    await removeAuthToken(); // clears storage, emits logout, navigates to login
+  }, []);
 
-  const updateUser = async (userData: User) => {
+  const updateUser = useCallback(async (userData: User) => {
     if (!userData) return;
     await saveUser(userData);
     setUser(userData);
-  };
+  }, []);
 
   const value: AuthContextType = {
     token,

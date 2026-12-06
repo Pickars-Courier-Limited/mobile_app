@@ -1,3 +1,4 @@
+import { themedSheet, tc } from "@/theme/themedSheet";
 import { useEffect, useRef } from "react";
 import {
   StyleSheet,
@@ -15,7 +16,6 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
 import { RoundedButton } from "@/components/buttons/RoundedButton";
 
-import { Sun, Moon } from "lucide-react-native";
 
 const { width, height } = Dimensions.get("window");
 
@@ -131,7 +131,7 @@ const OnboardingScreen = () => {
               <View style={styles.notch} />
               <View style={styles.topBar}>
                 <AppText
-                  color="rgba(255,255,255,0.4)"
+                  color={tc("rgba(255,255,255,0.4)")}
                   size={10}
                   style={{ letterSpacing: 2 }}
                 >
@@ -144,10 +144,10 @@ const OnboardingScreen = () => {
                   <View style={styles.miniRider} />
                 </View>
                 <View>
-                  <AppText color="#888" size={10}>
+                  <AppText color={tc("#888")} size={10}>
                     ESTIMATED TIME
                   </AppText>
-                  <AppText color="#FFF" size={16}>
+                  <AppText color={tc("#FFF")} size={16} weight="semibold">
                     4 Minutes
                   </AppText>
                 </View>
@@ -169,7 +169,12 @@ const OnboardingScreen = () => {
             </AppText>
           </AppText>
 
-          <AppText size={16} color={theme.text + 90} style={styles.subText}>
+          <AppText
+            size={15}
+            color={tc("#666")}
+            style={styles.subText}
+            weight="regular"
+          >
             Professional dispatch riders at your fingertips. Relax while we
             handle the hustle.
           </AppText>
@@ -185,7 +190,7 @@ const OnboardingScreen = () => {
             onPress={() => router.push("/(auth)/login")}
             style={styles.loginLink}
           >
-            <AppText size={15} color={theme.text + 90}>
+            <AppText size={15} color={tc("#666")}>
               Already have an account?{" "}
               <AppText weight="bold" color={theme.primary}>
                 Sign In
@@ -198,7 +203,7 @@ const OnboardingScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   container: { flex: 1 },
   header: {
     position: "absolute",
@@ -232,10 +237,7 @@ const styles = StyleSheet.create({
     borderWidth: 8,
     borderColor: "#121212",
     overflow: "hidden",
-    elevation: 20,
-    shadowColor: "#000",
-    shadowOpacity: 0.2,
-    shadowRadius: 15,
+
   },
   mapCanvas: {
     ...StyleSheet.absoluteFill,

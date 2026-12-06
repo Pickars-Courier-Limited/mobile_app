@@ -1,50 +1,61 @@
+import { PostRideActions } from "@/components/rides/PostRideActions";
+import { openExternal } from "@/services/security/safeParams";
+import { GlassBackButton } from "@/components/ui/GlassBackButton";
+import { BlurBackdrop } from "@/components/modals/BlurBackdrop";
+import { modalColors } from "@/theme/modals";
+import { TrackingCode } from "@/components/ui/TrackingCode";
+import { useTheme } from "@/contexts/ThemeContext";
+import { DARK_MAP_STYLE } from "@/theme/mapStyles";
+import { tbd, tbg, tc, themedSheet } from "@/theme/themedSheet";
+import { useInAppCallsEnabled } from "@/services/calls/inAppCallSettings";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   StyleSheet,
   View,
-  TouchableOpacity,
+  Pressable,
   Platform,
   StatusBar,
   Dimensions,
   Animated,
   Image,
   Linking,
-  Alert,
+  Modal,
   ScrollView,
   RefreshControl,
 } from "react-native";
-import { useDispatch } from "react-redux";
+import { useAppDispatch } from "@/store/hooks";
 import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { AppText } from "@/components/texts/AppText";
-import { AppDispatch } from "@/api/store";
-import { cancelRide, getRideById } from "@/api/Rides/Rides";
-import { GOOGLE_DIRECTIONS_API_KEY, formatName } from "@/helpers/routeHelper";
+import { cancelRide, getRideById } from "@/store/slices/rides";
+import { GOOGLE_DIRECTIONS_API_KEY, formatName } from "@/utils/route";
 import { useSocket } from "@/contexts/SocketContext";
+import { useCall } from "@/contexts/CallContext";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 // ---------------------------------------------------------------------------
 // Design tokens
 // ---------------------------------------------------------------------------
-const INK = "#17140F";
+
+const INK = "#111111";
 const ACCENT = "#FF0000";
-const ACCENT_DIM = "#FF000008";
+const ACCENT_DIM = "rgba(255,0,0,0.031)";
 const MONO = Platform.select({
   ios: "Courier",
   android: "monospace",
   default: "monospace",
 });
-const PAGE_BG = "#F4F4F4";
+const PAGE_BG = "#FFFFFF";
 
 const RADIUS = { sm: 12, md: 16, lg: 22, xl: 28, pill: 999 };
 const SEARCH_TIMEOUT_SECONDS = 60 * 3;
 
 const DEFAULT_RIDER_IMAGE = require("../../../assets/images/rider.png");
 
-const CARD_BG = "#FFFFFF";
+const CARD_BG = "#F4F4F4";
 const CARD_SURFACE = "rgba(23,20,15,0.04)";
 const CARD_SURFACE_STRONG = "rgba(23,20,15,0.07)";
 const CARD_BORDER = "rgba(23,20,15,0.08)";
@@ -52,15 +63,15 @@ const CARD_TEXT = INK;
 const CARD_MUTED = "rgba(23,20,15,0.5)";
 const SUCCESS = "#16A34A";
 const SUCCESS_DIM = "rgba(22,163,74,0.10)";
-const DANGER = "#B3261E";
-const DANGER_DIM = "rgba(179,38,30,0.1)";
+const DANGER = "#FF0000";
+const DANGER_DIM = "rgba(255,0,0,0.1)";
 
 // Black-and-white palette used exclusively inside the delivery-details card.
 const MONO_INK = "#111111";
-const MONO_GRAY_500 = "#6B6B6B";
-const MONO_GRAY_100 = "#EDEDED";
-const MONO_GRAY_50 = "#F7F7F7";
-const MONO_LINE = "#DADADA";
+const MONO_GRAY_500 = "#666666";
+const MONO_GRAY_100 = "#FFFFFF";
+const MONO_GRAY_50 = "#FFFFFF";
+const MONO_LINE = "#E5E5E5";
 
 const PHASE_STATUS_STYLES: Record<string, { bg: string; fg: string }> = {
   pairing: { bg: ACCENT_DIM, fg: ACCENT },
@@ -273,6 +284,200 @@ function resolveFlagsFromRideDoc(ride: any): RideFlags {
 }
 
 // ---------------------------------------------------------------------------
+// Bottom sheet modal — replaces every Alert.alert on this screen
+// ---------------------------------------------------------------------------
+type SheetAction = {
+  label: string;
+  onPress: () => void;
+  variant?: "primary" | "secondary" | "destructive";
+};
+
+type SheetConfig = {
+  title: string;
+  message: string;
+  actions: SheetAction[];
+};
+
+const BottomSheetModal = ({
+  visible,
+  config,
+  onClose,
+}: {
+  visible: boolean;
+  config: SheetConfig | null;
+  onClose: () => void;
+}) => {
+  const slideAnim = useRef(new Animated.Value(0)).current;
+  const backdropAnim = useRef(new Animated.Value(0)).current;
+  const { isDark: sheetDark } = useTheme();
+  const sheetSurface = modalColors(sheetDark).surface;
+
+  useEffect(() => {
+    if (visible) {
+      Animated.parallel([
+        Animated.timing(backdropAnim, {
+          toValue: 1,
+          duration: 220,
+          useNativeDriver: true,
+        }),
+        Animated.spring(slideAnim, {
+          toValue: 1,
+          useNativeDriver: true,
+          tension: 65,
+          friction: 11,
+        }),
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.timing(backdropAnim, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [visible, slideAnim, backdropAnim]);
+
+  if (!config) return null;
+
+  const translateY = slideAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [320, 0],
+  });
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View style={sheetStyles.root}>
+        <BlurBackdrop opacity={backdropAnim} onPress={onClose} />
+
+        <Animated.View
+          style={[
+            sheetStyles.sheet,
+            { backgroundColor: sheetSurface, transform: [{ translateY }] },
+          ]}
+        >
+          <View style={sheetStyles.handle} />
+
+          <AppText
+            size={18}
+            weight="bold"
+            color={tc(CARD_TEXT)}
+            style={{ marginTop: 24, textAlign: "center" }}
+          >
+            {config.title}
+          </AppText>
+
+          <AppText
+            size={14}
+            color={tc(CARD_MUTED)}
+            style={{
+              marginTop: 10,
+              textAlign: "center",
+              lineHeight: 20,
+              paddingHorizontal: 8,
+            }}
+          >
+            {config.message}
+          </AppText>
+
+          <View style={sheetStyles.actions}>
+            {config.actions.map((action, i) => {
+              const isPrimary = action.variant === "primary";
+              const isDestructive = action.variant === "destructive";
+              const isSecondary = !isPrimary && !isDestructive;
+
+              return (
+                <Pressable
+                  key={i}
+                  onPress={() => {
+                    onClose();
+                    // Defer so the sheet closes before the action runs
+                    setTimeout(() => action.onPress(), 50);
+                  }}
+                  style={[
+                    sheetStyles.btn,
+                    isPrimary && sheetStyles.btnPrimary,
+                    isDestructive && sheetStyles.btnDestructive,
+                    isSecondary && sheetStyles.btnSecondary,
+                    i > 0 && { marginTop: 10, marginBottom: 48 },
+                  ]}
+                >
+                  <AppText
+                    size={15}
+                    weight="bold"
+                    color={tc(isPrimary || isDestructive ? "#FFFFFF" : CARD_TEXT)}
+                  >
+                    {action.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+};
+
+const sheetStyles = themedSheet({
+  root: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "#000",
+  },
+  sheet: {
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: RADIUS.xl,
+    borderTopRightRadius: RADIUS.xl,
+    paddingHorizontal: 24,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === "ios" ? 40 : 28,
+  },
+  handle: {
+    width: 40,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: CARD_BORDER,
+    alignSelf: "center",
+    marginBottom: 8,
+  },
+  actions: {
+    marginTop: 24,
+  },
+  btn: {
+    height: 52,
+    borderRadius: RADIUS.pill,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  btnPrimary: {
+    backgroundColor: INK,
+  },
+  btnDestructive: {
+    backgroundColor: ACCENT,
+  },
+  btnSecondary: {
+    backgroundColor: CARD_SURFACE,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Shimmer skeleton — used while the initial ride fetch is in flight
 // ---------------------------------------------------------------------------
 const ShimmerBlock = ({
@@ -316,14 +521,14 @@ const ShimmerBlock = ({
           width,
           height,
           borderRadius,
-          backgroundColor: MONO_GRAY_100,
+          backgroundColor: tbg(MONO_GRAY_100),
           overflow: "hidden",
         },
         style,
       ]}
     >
       <Animated.View
-        style={[StyleSheet.absoluteFillObject, { transform: [{ translateX }] }]}
+        style={[StyleSheet.absoluteFill, { transform: [{ translateX }] }]}
       >
         <LinearGradient
           colors={["transparent", "rgba(255,255,255,0.75)", "transparent"]}
@@ -460,7 +665,7 @@ const RadarPulse = ({ color }: { color: string }) => {
           style={[
             styles.radarRing,
             {
-              borderColor: color,
+              borderColor: tbd(color),
               opacity: ring.interpolate({
                 inputRange: [0, 1],
                 outputRange: [0.6, 0],
@@ -477,8 +682,8 @@ const RadarPulse = ({ color }: { color: string }) => {
           ]}
         />
       ))}
-      <View style={[styles.radarCore, { backgroundColor: color }]}>
-        <Ionicons name="search" size={22} color="#FFF" />
+      <View style={[styles.radarCore, { backgroundColor: tbg(color) }]}>
+        <Ionicons name="search" size={22} color={tc("#FFF")} />
       </View>
     </View>
   );
@@ -521,7 +726,7 @@ const PhaseRail = ({ phase }: { phase: Phase }) => {
             <AppText
               size={10}
               weight={active ? "bold" : "regular"}
-              color={active ? CARD_TEXT : CARD_MUTED}
+              color={tc(active ? CARD_TEXT : CARD_MUTED)}
               style={{ marginTop: 6, textAlign: "center" }}
             >
               {label}
@@ -534,8 +739,11 @@ const PhaseRail = ({ phase }: { phase: Phase }) => {
 };
 
 export default function FindingRider() {
+  const { isDark } = useTheme(); // re-render on theme change
   const router = useRouter();
-  const dispatch = useDispatch<AppDispatch>();
+  const dispatch = useAppDispatch();
+  const { startCall, canStartCall } = useCall();
+  const inAppCallsEnabled = useInAppCallsEnabled();
   const params = useLocalSearchParams();
   const rideId = params.ride_id as string;
   const useSocketHere = params?.useSocketHere;
@@ -557,9 +765,18 @@ export default function FindingRider() {
   // yanks the skeleton back over content that's already on screen.
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  // Bottom modal state for the "cancel denied" socket event.
-  const [showErrorModal, setShowErrorModal] = useState<boolean>(false);
-  const [modalErrorMessage, setModalErrorMessage] = useState<string>("");
+  // ---- Bottom sheet modal (replaces every Alert.alert) ----
+  const [sheetVisible, setSheetVisible] = useState(false);
+  const [sheetConfig, setSheetConfig] = useState<SheetConfig | null>(null);
+
+  const showSheet = useCallback((config: SheetConfig) => {
+    setSheetConfig(config);
+    setSheetVisible(true);
+  }, []);
+
+  const hideSheet = useCallback(() => {
+    setSheetVisible(false);
+  }, []);
 
   // ---- The five explicit, mutually-exclusive state booleans ----
   const [isPairing, setIsPairing] = useState<boolean>(true);
@@ -586,8 +803,13 @@ export default function FindingRider() {
     {}
   );
 
+  // No fade on phase change — prevents the blink/flash after data loads.
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // True after the first successful (or failed) load. Returning from
+  // messages / payment / etc. must NEVER re-show the shimmer skeleton.
+  const hasLoadedOnceRef = useRef(false);
 
   // Spins the refresh icon while a manual refresh is in flight.
   const spinAnim = useRef(new Animated.Value(0)).current;
@@ -596,6 +818,7 @@ export default function FindingRider() {
   // all five together (never a partial patch) so they can never briefly
   // disagree with each other, and resets the local "timedOut" flag
   // whenever we're told we're pairing again (e.g. Search Again).
+
   const setRideFlags = useCallback((flags: RideFlags) => {
     setIsCancelled(flags.cancelled);
     setIsCompleted(flags.completed);
@@ -613,6 +836,7 @@ export default function FindingRider() {
   // phase is purely DERIVED — nothing ever assigns to it directly. Same
   // priority as the resolver above, with "timeout" slotted in as a local
   // fallback only when every server-driven boolean is still false.
+
   const phase: Phase = useMemo(() => {
     if (isCancelled) return "cancelled";
     if (isCompleted) return "completed";
@@ -621,27 +845,6 @@ export default function FindingRider() {
     if (timedOut) return "timeout";
     return "pairing";
   }, [isCancelled, isCompleted, isStarted, isAccepted, timedOut]);
-
-  const phaseRef = useRef<Phase>(phase);
-
-  // Crossfade whenever the derived phase actually changes.
-  useEffect(() => {
-    if (phaseRef.current === phase) return;
-    phaseRef.current = phase;
-    Animated.sequence([
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 220,
-        useNativeDriver: true,
-      }).start();
-    });
-  }, [phase, fadeAnim]);
 
   // Spin loop for the refresh icon — only runs while refreshing is true.
   useEffect(() => {
@@ -698,13 +901,18 @@ export default function FindingRider() {
   // refresh, AND the manual refresh icon. Sets rideDetails, seeds the
   // accepted rider if one is already attached, and resolves the five
   // booleans straight from the ride document via resolveFlagsFromRideDoc.
-  // `silent` is used for manual refreshes so we don't yank the skeleton
-  // back over content that's already on screen.
+  // `silent` is used for manual refreshes / re-focus so we don't yank
+  // the skeleton back over content that's already on screen.
+  //
+  // FIX: set initialLoading = true immediately (no setTimeout delay).
+  // The previous 300 ms delay caused a blank → skeleton → data blink.
   const fetchRideData = useCallback(
     ({ silent = false }: { silent?: boolean } = {}) => {
       if (!rideId) return Promise.resolve();
 
-      if (!silent) setInitialLoading(true);
+      if (!silent) {
+        setInitialLoading(true);
+      }
 
       return dispatch(getRideById(rideId) as any)
         .then((response: any) => {
@@ -721,6 +929,7 @@ export default function FindingRider() {
           console.error("[FindingRider] Error fetching ride:", error)
         )
         .finally(() => {
+          hasLoadedOnceRef.current = true;
           if (!silent) setInitialLoading(false);
         });
     },
@@ -728,9 +937,13 @@ export default function FindingRider() {
   );
 
   // ---- Initial REST fetch — runs on focus ----
+  // First focus: show skeleton. Every later focus (e.g. returning from
+  // the message screen) does a silent refresh so the shimmer never
+  // reappears over already-loaded content.
   useFocusEffect(
     useCallback(() => {
-      fetchRideData();
+      const silent = hasLoadedOnceRef.current;
+      fetchRideData({ silent });
       return () => {
         // Cleanup logic (if any) goes here
       };
@@ -813,15 +1026,24 @@ export default function FindingRider() {
       }
 
       setRideFlags(flags);
+      hasLoadedOnceRef.current = true;
       setInitialLoading(false);
     };
 
     const onCancelDenied = (data: any) => {
-      setModalErrorMessage(
-        data?.message ||
-          "This ride has already been accepted and can no longer be cancelled from here."
-      );
-      setShowErrorModal(true);
+      showSheet({
+        title: "Can't cancel",
+        message:
+          data?.message ||
+          "This ride has already been accepted and can no longer be cancelled from here.",
+        actions: [
+          {
+            label: "Got it",
+            variant: "primary",
+            onPress: () => {},
+          },
+        ],
+      });
     };
 
     socket.on("joinedRide", onJoinedRide);
@@ -833,7 +1055,7 @@ export default function FindingRider() {
       socket.off("rideBooked", onRideBooked);
       socket.off("cancelRideDenied", onCancelDenied);
     };
-  }, [socket, rideId, setRideFlags]);
+  }, [socket, rideId, setRideFlags, showSheet]);
 
   // ---- Real road-following routes ----
   const routeKey = useMemo(() => {
@@ -893,13 +1115,20 @@ export default function FindingRider() {
   // ---- Contact helpers ----
   const callNumber = (phoneNumber: string | undefined, who: string) => {
     if (!phoneNumber) {
-      Alert.alert(
-        "No phone number",
-        `${who}'s phone number isn't available yet.`
-      );
+      showSheet({
+        title: "No phone number",
+        message: `${who}'s phone number isn't available yet.`,
+        actions: [
+          {
+            label: "Got it",
+            variant: "primary",
+            onPress: () => {},
+          },
+        ],
+      });
       return;
     }
-    Linking.openURL(`tel:${phoneNumber}`).catch((error) =>
+    openExternal(`tel:${phoneNumber}`).then((ok) => { if (!ok) throw new Error('invalid phone'); }).catch((error) =>
       console.error(`[FindingRider] failed to open dialer for ${who}:`, error)
     );
   };
@@ -922,14 +1151,53 @@ export default function FindingRider() {
     });
   };
 
-  const handleCallRider = () => callNumber(riderSource?.phoneNumber, "Rider");
+  // Call button → choose in-app (WebRTC) call or the phone dialer.
+  const callInApp = () => {
+    if (!rideId || !canStartCall) return; // a call is already on screen
+    // startCall waits for the call service (reconnecting if needed); if it
+    // really can't be reached it shows "In-app calling unavailable" with a
+    // Call-phone-number / Message fallback. Offline riders get their own message.
+    startCall({
+      rideId,
+      peerName: riderDisplayName,
+      peerAvatar: riderSource?.imageUrl || null,
+      peerPhone: riderSource?.phoneNumber ?? null,
+      onMessage: handleMessageRider,
+    });
+  };
+
+  const handleCallRider = () =>
+    !inAppCallsEnabled
+      ? callNumber(riderSource?.phoneNumber, "Rider") // admin switched in-app calls off
+      : showSheet({
+      title: `Call ${riderDisplayName}`,
+      message: "In-app calls are free over data. Phone calls use your airtime.",
+      actions: [
+        { label: "Call in app", variant: "primary", onPress: callInApp },
+        {
+          label: "Call phone number",
+          variant: "secondary",
+          onPress: () => callNumber(riderSource?.phoneNumber, "Rider"),
+        },
+      ],
+    });
 
   // Pay row — shows the ride total, and on tap routes to the payment
   // web-view, passing the ride id so the webview knows which ride/invoice
   // to charge for.
   const handlePay = () => {
     if (!rideId) {
-      Alert.alert("Error", "Ride ID is missing");
+      showSheet({
+        title: "Error",
+        message: "Ride ID is missing",
+        actions: [
+          {
+            label: "Got it",
+            variant: "primary",
+            onPress: () => {},
+          },
+        ],
+      });
       return;
     }
 
@@ -951,55 +1219,94 @@ export default function FindingRider() {
   // isPairing, and the backend guards it again independently — so even a
   // stale button press or a race with an in-flight acceptance can't sneak
   // a cancellation through.
-  const handleCancel = () => {
+  const performCancel = useCallback(() => {
     if (!isPairing) {
-      Alert.alert(
-        "Can't cancel",
-        "This ride has already been accepted by a rider and can no longer be cancelled."
-      );
+      showSheet({
+        title: "Can't cancel",
+        message:
+          "This ride has already been accepted by a rider and can no longer be cancelled.",
+        actions: [
+          {
+            label: "Got it",
+            variant: "primary",
+            onPress: () => {},
+          },
+        ],
+      });
       return;
     }
 
-    Alert.alert(
-      "Cancel ride?",
-      "Are you sure you want to cancel this ride request?",
-      [
-        { text: "Keep searching", style: "cancel" },
-        {
-          text: "Yes, cancel",
-          style: "destructive",
-          onPress: () => {
-            if (!isPairing) {
-              Alert.alert(
-                "Can't cancel",
-                "This ride has already been accepted by a rider and can no longer be cancelled."
-              );
-              return;
-            }
+    if (socket && rideId) {
+      socket.emit("cancelRide", { rideId });
+    }
 
-            if (socket && rideId) {
-              socket.emit("cancelRide", { rideId });
-            }
+    dispatch(cancelRide(rideId) as any)
+      .then((response: any) => {
+        if (response?.payload?.success === true) {
+          router.replace("/(tabs)/home");
+        } else {
+          showSheet({
+            title: "Couldn't cancel",
+            message: "Please try again in a moment.",
+            actions: [
+              {
+                label: "Got it",
+                variant: "primary",
+                onPress: () => {},
+              },
+            ],
+          });
+        }
+      })
+      .catch((error: any) => {
+        console.error("[FindingRider] Error cancelling ride:", error);
+        showSheet({
+          title: "Couldn't cancel",
+          message: "Please try again in a moment.",
+          actions: [
+            {
+              label: "Got it",
+              variant: "primary",
+              onPress: () => {},
+            },
+          ],
+        });
+      });
+  }, [isPairing, socket, rideId, dispatch, router, showSheet]);
 
-            dispatch(cancelRide(rideId) as any)
-              .then((response: any) => {
-                if (response?.payload?.success === true) {
-                  router.replace("/(tabs)/home");
-                } else {
-                  Alert.alert(
-                    "Couldn't cancel",
-                    "Please try again in a moment."
-                  );
-                }
-              })
-              .catch((error: any) => {
-                console.error("[FindingRider] Error cancelling ride:", error);
-                Alert.alert("Couldn't cancel", "Please try again in a moment.");
-              });
+  const handleCancel = () => {
+    if (!isPairing) {
+      showSheet({
+        title: "Can't cancel",
+        message:
+          "This ride has already been accepted by a rider and can no longer be cancelled.",
+        actions: [
+          {
+            label: "Got it",
+            variant: "primary",
+            onPress: () => {},
           },
+        ],
+      });
+      return;
+    }
+
+    showSheet({
+      title: "Cancel ride?",
+      message: "Are you sure you want to cancel this ride request?",
+      actions: [
+        {
+          label: "Yes, cancel",
+          variant: "destructive",
+          onPress: performCancel,
         },
-      ]
-    );
+        {
+          label: "Keep searching",
+          variant: "secondary",
+          onPress: () => {},
+        },
+      ],
+    });
   };
 
   const handleRetry = () => {
@@ -1015,24 +1322,50 @@ export default function FindingRider() {
     if (socket && rideId) socket.emit("joinRide", rideId);
   };
 
+  // FIX: this previously navigated with an empty `params` object, so
+  // ReceiptScreen's `JSON.parse(rideData as string)` received `undefined`
+  // and blew up / rendered every field as "N/A". ReceiptScreen expects a
+  // `rideData` param containing the JSON-stringified ride document (it
+  // reads trackingId, totalPrice, paid, customer, pickup, deliveryDropoff,
+  // createdAt straight off of it) — so we now pass `rideDetails`, the same
+  // raw ride document already used everywhere else on this screen.
   const handleViewReceipt = () => {
     if (!rideId) {
-      Alert.alert("Error", "Ride ID is missing");
+      showSheet({
+        title: "Error",
+        message: "Ride ID is missing",
+        actions: [
+          {
+            label: "Got it",
+            variant: "primary",
+            onPress: () => {},
+          },
+        ],
+      });
+      return;
+    }
+
+    if (!rideDetails) {
+      showSheet({
+        title: "Error",
+        message: "Ride details aren't loaded yet",
+        actions: [
+          {
+            label: "Got it",
+            variant: "primary",
+            onPress: () => {},
+          },
+        ],
+      });
       return;
     }
 
     router.push({
-        pathname: "/(book)/payments",
-        params: {
-          rideRouteID: rideId,
-          totalPriceFetchedFromAsyncStorage: totalAmount.toString(),
-          email: customer?.email || "",
-          rideId: rideId,
-          totalPrice: totalAmount.toString(),
-          customerName: customer?.name || customer?.fullName || "",
-          riderName: riderDisplayName,
-        },
-      });
+      pathname: "/(book)/receipt",
+      params: {
+        rideData: JSON.stringify(rideDetails),
+      },
+    });
   };
 
   const ctaConfig: Record<
@@ -1099,10 +1432,11 @@ export default function FindingRider() {
   const showRiderCard =
     (isAccepted || isStarted || isCompleted) && !!riderSource;
 
+    const {theme} = useTheme()
   return (
     <View style={styles.container}>
       <StatusBar
-        barStyle="dark-content"
+        barStyle={isDark ? "light-content" : "dark-content"}
         translucent
         backgroundColor="transparent"
       />
@@ -1111,29 +1445,33 @@ export default function FindingRider() {
         style={styles.map}
         provider={PROVIDER_GOOGLE}
         region={region}
-        customMapStyle={LIGHT_MAP_STYLE}
+        customMapStyle={isDark ? DARK_MAP_STYLE : LIGHT_MAP_STYLE}
+        userInterfaceStyle={isDark ? "dark" : "light"}
       >
+        {/* Pickup marker */}
         <Marker coordinate={pickup} anchor={{ x: 0.5, y: 0.5 }}>
           <View style={styles.pickupDot}>
-            <Ionicons name="navigate" color="#FFF" size={13} />
+            <Ionicons name="location" size={14} color={tc("#FFFFFF")} />
           </View>
         </Marker>
 
-        {dropoffs.map((dropoff: any, index: number) => (
+        {/* Dropoff markers */}
+        {dropoffs.map((d: any, i: number) => (
           <Marker
-            key={dropoff.id || index}
+            key={`drop-${i}`}
             coordinate={{
-              latitude: dropoff.deliveryLatitude,
-              longitude: dropoff.deliveryLongitude,
+              latitude: d.deliveryLatitude,
+              longitude: d.deliveryLongitude,
             }}
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <View style={styles.dropoffDot}>
-              <Ionicons name="location" color="#FFF" size={14} />
+              <Ionicons name="flag" size={12} color={tc("#FFFFFF")} />
             </View>
           </Marker>
         ))}
 
+        {/* Rider marker */}
         {riderLoc && (
           <Marker coordinate={riderLoc} anchor={{ x: 0.5, y: 0.5 }}>
             <View style={styles.riderMarker}>
@@ -1142,36 +1480,17 @@ export default function FindingRider() {
           </Marker>
         )}
 
-        {dropoffs.map((dropoff: any, index: number) => {
-          const key = `pickup-drop-${index}`;
-          const coords = routeSegments[key] ?? [
-            pickup,
-            {
-              latitude: dropoff.deliveryLatitude,
-              longitude: dropoff.deliveryLongitude,
-            },
-          ];
-          return (
-            <Polyline
-              key={key}
-              coordinates={coords}
-              strokeColor={ACCENT}
-              strokeWidth={4}
-              lineCap="round"
-              lineJoin="round"
-            />
-          );
-        })}
-
-        {riderLoc && (
+        {/* Road routes */}
+        {Object.entries(routeSegments).map(([key, coords]) => (
           <Polyline
-            coordinates={routeSegments["rider-pickup"] ?? [riderLoc, pickup]}
-            strokeColor={INK}
-            strokeWidth={4}
+            key={key}
+            coordinates={coords}
+            strokeColor={tc(key.startsWith("rider") ? ACCENT : INK)}
+            strokeWidth={key.startsWith("rider") ? 4 : 3}
             lineCap="round"
             lineJoin="round"
           />
-        )}
+        ))}
       </MapView>
 
       <LinearGradient
@@ -1180,18 +1499,12 @@ export default function FindingRider() {
         pointerEvents="none"
       />
 
-      <TouchableOpacity
-        activeOpacity={0.8}
-        style={styles.backBtn}
-        onPress={() => router.back()}
-      >
-        <Ionicons name="arrow-back" color={INK} size={20} />
-      </TouchableOpacity>
+      <GlassBackButton style={styles.backBtn} />
 
       <Animated.View
         style={[
           styles.bottomCard,
-          { opacity: fadeAnim, backgroundColor: "#f4f4f4" },
+          { opacity: fadeAnim, backgroundColor: theme.background },
         ]}
       >
         {initialLoading ? (
@@ -1214,50 +1527,49 @@ export default function FindingRider() {
 
               <View style={styles.cardHeaderRow}>
                 <View>
-                  <AppText size={16} weight="regular" color={CARD_MUTED}>
+                  <AppText size={16} weight="regular" color={tc(CARD_MUTED)}>
                     Amount
                   </AppText>
                   <AppText
                     size={15}
                     weight="bold"
-                    color={CARD_TEXT}
+                    color={tc(CARD_TEXT)}
                     style={[styles.monoText, { marginTop: 2 }]}
                   >
-                    <AppText size={32} weight="bold" color={CARD_TEXT}>
+                    <AppText size={32} weight="bold" color={tc(CARD_TEXT)}>
                       ₦{totalAmount.toLocaleString()}
                     </AppText>
                   </AppText>
                 </View>
 
                 <View style={styles.headerRightRow}>
-                  <TouchableOpacity
-                    activeOpacity={0.7}
+                  <Pressable
                     onPress={onRefresh}
                     disabled={refreshing}
                     style={styles.refreshIconBtn}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Animated.View style={{ transform: [{ rotate: spin }] }}>
-                      <Ionicons name="refresh" size={16} color={CARD_TEXT} />
+                      <Ionicons name="refresh" size={16} color={tc(CARD_TEXT)} />
                     </Animated.View>
-                  </TouchableOpacity>
+                  </Pressable>
 
                   <View
                     style={[
                       styles.statusBadge,
-                      { backgroundColor: statusStyle.bg },
+                      { backgroundColor: tbg(statusStyle.bg) },
                     ]}
                   >
                     <View
                       style={[
                         styles.statusDot,
-                        { backgroundColor: statusStyle.fg },
+                        { backgroundColor: tbg(statusStyle.fg) },
                       ]}
                     />
                     <AppText
                       size={11}
                       weight="bold"
-                      color={statusStyle.fg}
+                      color={tc(statusStyle.fg)}
                       style={{ marginLeft: 6 }}
                     >
                       {PHASE_LABEL[phase]}
@@ -1277,12 +1589,12 @@ export default function FindingRider() {
                 <RefreshControl
                   refreshing={refreshing}
                   onRefresh={onRefresh}
-                  tintColor={ACCENT}
+                  tintColor={tc(ACCENT)}
                   colors={[ACCENT]}
                 />
               }
             >
-              <AppText size={13} color={CARD_MUTED} style={{ marginTop: 6 }}>
+              <AppText size={13} color={tc(CARD_MUTED)} style={{ marginTop: 6 }}>
                 {PHASE_DESCRIPTION[phase]}
               </AppText>
               {(isPairing || isAccepted || isStarted || isCompleted) && (
@@ -1293,18 +1605,18 @@ export default function FindingRider() {
 
               {phase === "pairing" && (
                 <View style={styles.centerBlock}>
-                  <RadarPulse color={ACCENT} />
+                  <RadarPulse color={tc(ACCENT)} />
                   <AppText
                     size={17}
                     weight="bold"
-                    color={CARD_TEXT}
+                    color={tc(CARD_TEXT)}
                     style={{ marginTop: 18 }}
                   >
                     Finding you a rider...
                   </AppText>
                   <AppText
                     size={13}
-                    color={CARD_MUTED}
+                    color={tc(CARD_MUTED)}
                     style={{ marginTop: 4 }}
                   >
                     {nearbyCount > 0
@@ -1317,12 +1629,12 @@ export default function FindingRider() {
                     <Ionicons
                       name="time-outline"
                       size={14}
-                      color={CARD_MUTED}
+                      color={tc(CARD_MUTED)}
                     />
                     <AppText
                       size={13}
                       weight="bold"
-                      color={CARD_MUTED}
+                      color={tc(CARD_MUTED)}
                       style={[styles.monoText, { marginLeft: 6 }]}
                     >
                       {mm}:{ss}
@@ -1337,20 +1649,20 @@ export default function FindingRider() {
                     <Ionicons
                       name="alert-circle-outline"
                       size={30}
-                      color={CARD_MUTED}
+                      color={tc(CARD_MUTED)}
                     />
                   </View>
                   <AppText
                     size={17}
                     weight="bold"
-                    color={CARD_TEXT}
+                    color={tc(CARD_TEXT)}
                     style={{ marginTop: 14 }}
                   >
                     No riders available right now
                   </AppText>
                   <AppText
                     size={13}
-                    color={CARD_MUTED}
+                    color={tc(CARD_MUTED)}
                     style={{ marginTop: 4, textAlign: "center" }}
                   >
                     We couldn't find a nearby rider. You can try again or
@@ -1364,26 +1676,26 @@ export default function FindingRider() {
                   <View
                     style={[
                       styles.iconCircleLg,
-                      { backgroundColor: DANGER_DIM },
+                      { backgroundColor: tbg(DANGER_DIM) },
                     ]}
                   >
                     <Ionicons
                       name="close-circle-outline"
                       size={30}
-                      color={DANGER}
+                      color={tc(DANGER)}
                     />
                   </View>
                   <AppText
                     size={17}
                     weight="bold"
-                    color={CARD_TEXT}
+                    color={tc(CARD_TEXT)}
                     style={{ marginTop: 14 }}
                   >
                     Ride cancelled
                   </AppText>
                   <AppText
                     size={13}
-                    color={CARD_MUTED}
+                    color={tc(CARD_MUTED)}
                     style={{ marginTop: 4, textAlign: "center" }}
                   >
                     This ride request has been cancelled.
@@ -1396,30 +1708,48 @@ export default function FindingRider() {
                   <View
                     style={[
                       styles.iconCircleLg,
-                      { backgroundColor: SUCCESS_DIM },
+                      { backgroundColor: tbg(SUCCESS_DIM) },
                     ]}
                   >
                     <Ionicons
                       name="checkmark-circle-outline"
                       size={30}
-                      color={SUCCESS}
+                      color={tc(SUCCESS)}
                     />
                   </View>
                   <AppText
                     size={17}
                     weight="bold"
-                    color={CARD_TEXT}
+                    color={tc(CARD_TEXT)}
                     style={{ marginTop: 14 }}
                   >
                     Delivered
                   </AppText>
                   <AppText
                     size={13}
-                    color={CARD_MUTED}
+                    color={tc(CARD_MUTED)}
                     style={{ marginTop: 4, textAlign: "center" }}
                   >
                     Your delivery has been completed successfully.
                   </AppText>
+                </View>
+              )}
+
+              {!!rideDetails && (
+                <View style={{ flexDirection: "row", marginBottom: 12 }}>
+                  <TrackingCode ride={rideDetails} onDark />
+                </View>
+              )}
+
+              {(isCompleted || isCancelled) && !!rideId && (
+                <View style={{ marginBottom: 14 }}>
+                  <PostRideActions
+                    rideId={rideId}
+                    completed={!!isCompleted}
+                    peerName={riderDisplayName}
+                    trackingCode={(rideDetails as any)?.trackingCode ?? null}
+                    onDark
+                  />
                 </View>
               )}
 
@@ -1431,7 +1761,7 @@ export default function FindingRider() {
                       style={styles.riderAvatar}
                     />
                     <View style={{ flex: 1, marginLeft: 14 }}>
-                      <AppText size={17} weight="bold" color={"#fff"}>
+                      <AppText size={17} weight="bold" color={tc("#fff")}>
                         {riderDisplayName}
                       </AppText>
                       {riderSource?.plateNumber && (
@@ -1439,7 +1769,7 @@ export default function FindingRider() {
                           <AppText
                             size={12}
                             weight="bold"
-                            color={"#fff"}
+                            color={tc("#fff")}
                             style={styles.monoText}
                           >
                             {riderSource.plateNumber}
@@ -1448,29 +1778,30 @@ export default function FindingRider() {
                       )}
                     </View>
 
+                    {/* Chat & calls close when the ride ends (server enforces too). */}
+                    {!isCompleted && !isCancelled && (
                     <View style={styles.contactBtnRow}>
-                      <TouchableOpacity
-                        activeOpacity={0.85}
+                      <Pressable
                         onPress={handleMessageRider}
                         style={[
                           styles.contactCircleOutline,
-                          { backgroundColor: "#ffffff12" },
+                          { backgroundColor: tbg("#ffffff12") },
                         ]}
                       >
                         <Ionicons
                           name="chatbubble-ellipses"
                           size={17}
-                          color={"#fff"}
+                          color={tc("#fff")}
                         />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        activeOpacity={0.85}
+                      </Pressable>
+                      <Pressable
                         onPress={handleCallRider}
                         style={styles.contactCircle}
                       >
-                        <Ionicons name="call" size={17} color="#FFF" />
-                      </TouchableOpacity>
+                        <Ionicons name="call" size={17} color={tc("#FFF")} />
+                      </Pressable>
                     </View>
+                    )}
                   </View>
 
                   {/* Delivery details — strictly black / white / gray. No
@@ -1483,7 +1814,7 @@ export default function FindingRider() {
                       <AppText
                         size={13}
                         weight="bold"
-                        color={MONO_INK}
+                        color={tc(MONO_INK)}
                         style={[monoReceipt.monoText, { letterSpacing: 1.5 }]}
                       >
                         DELIVERY DETAILS
@@ -1491,7 +1822,7 @@ export default function FindingRider() {
                       <Ionicons
                         name="receipt-outline"
                         size={22}
-                        color={MONO_INK}
+                        color={tc(MONO_INK)}
                       />
                     </View>
 
@@ -1499,13 +1830,13 @@ export default function FindingRider() {
 
                     <View style={monoReceipt.addressRow}>
                       <View style={monoReceipt.iconCircle}>
-                        <Ionicons name="location" color={MONO_INK} size={16} />
+                        <Ionicons name="location" color={tc(MONO_INK)} size={16} />
                       </View>
                       <View style={{ flex: 1 }}>
                         <AppText
                           size={10}
                           weight="bold"
-                          color={MONO_GRAY_500}
+                          color={tc(MONO_GRAY_500)}
                           style={[monoReceipt.monoText, { letterSpacing: 0.8 }]}
                         >
                           PICKUP
@@ -1513,7 +1844,7 @@ export default function FindingRider() {
                         <AppText
                           size={14}
                           weight="bold"
-                          color={MONO_INK}
+                          color={tc(MONO_INK)}
                           numberOfLines={2}
                         >
                           {pickupData.pickupAddress || "Port Harcourt, Rivers"}
@@ -1532,7 +1863,7 @@ export default function FindingRider() {
                         <View style={monoReceipt.iconCircleOutline}>
                           <Ionicons
                             name="location"
-                            color={MONO_INK}
+                            color={tc(MONO_INK)}
                             size={16}
                           />
                         </View>
@@ -1540,7 +1871,7 @@ export default function FindingRider() {
                           <AppText
                             size={10}
                             weight="bold"
-                            color={MONO_GRAY_500}
+                            color={tc(MONO_GRAY_500)}
                             style={[
                               monoReceipt.monoText,
                               { letterSpacing: 0.8 },
@@ -1551,14 +1882,14 @@ export default function FindingRider() {
                           <AppText
                             size={14}
                             weight="bold"
-                            color={MONO_INK}
+                            color={tc(MONO_INK)}
                             numberOfLines={2}
                           >
                             {dropoff.deliveryAddress}
                           </AppText>
                           <AppText
                             size={13}
-                            color={MONO_GRAY_500}
+                            color={tc(MONO_GRAY_500)}
                             style={{ marginTop: 2 }}
                           >
                             {dropoff.receiverName} •{" "}
@@ -1575,7 +1906,7 @@ export default function FindingRider() {
                           <AppText
                             size={11}
                             weight="bold"
-                            color={MONO_GRAY_500}
+                            color={tc(MONO_GRAY_500)}
                             style={[
                               monoReceipt.monoText,
                               { letterSpacing: 1.2, marginBottom: 10 },
@@ -1586,13 +1917,13 @@ export default function FindingRider() {
 
                           {itemsList.map((item: any, idx: number) => (
                             <View key={idx} style={monoReceipt.itemRow}>
-                              <AppText size={14} color={MONO_INK}>
+                              <AppText size={14} color={tc(MONO_INK)}>
                                 • {item.itemName}
                               </AppText>
                               {item.quantity && (
                                 <AppText
                                   size={13}
-                                  color={MONO_GRAY_500}
+                                  color={tc(MONO_GRAY_500)}
                                   style={monoReceipt.monoText}
                                 >
                                   x{item.quantity}
@@ -1610,7 +1941,7 @@ export default function FindingRider() {
                       <AppText
                         size={12.5}
                         weight="bold"
-                        color={MONO_GRAY_500}
+                        color={tc(MONO_GRAY_500)}
                         style={[monoReceipt.monoText, { letterSpacing: 0.5 }]}
                       >
                         TOTAL
@@ -1618,7 +1949,7 @@ export default function FindingRider() {
                       <AppText
                         size={19}
                         weight="bold"
-                        color={MONO_INK}
+                        color={tc(MONO_INK)}
                         style={monoReceipt.monoText}
                       >
                         ₦{totalAmount.toLocaleString()}
@@ -1631,56 +1962,61 @@ export default function FindingRider() {
 
             {primaryCta && (
               <View style={styles.footerContainer}>
-                <TouchableOpacity
-                  activeOpacity={0.85}
+                <Pressable
                   onPress={primaryCta.onPress}
                   style={{ borderRadius: RADIUS.pill, overflow: "hidden" }}
                 >
-                  <View style={[styles.ctaBar, { backgroundColor: INK }]}>
+                  <View style={[styles.ctaBar, { backgroundColor: tbg(INK) }]}>
                     <View
-                      style={[styles.ctaCircle, { backgroundColor: ACCENT }]}
+                      style={[styles.ctaCircle, { backgroundColor: tbg(ACCENT) }]}
                     >
                       <Ionicons
                         name={primaryCta.icon}
                         size={17}
-                        color="#FFFFFF"
+                        color={tc("#FFFFFF")}
                       />
                     </View>
                     <AppText
                       size={15}
                       weight="bold"
-                      color="#FFFFFF"
+                      color={tc("#FFFFFF")}
                       style={{ flex: 1, marginLeft: 14 }}
                     >
                       {primaryCta.label}
                     </AppText>
                     <View style={styles.ctaCircleOutline}>
-                      <Ionicons name="arrow-forward" size={16} color={INK} />
+                      <Ionicons name="arrow-forward" size={16} color={tc(INK)} />
                     </View>
                   </View>
-                </TouchableOpacity>
+                </Pressable>
 
                 {phase === "timeout" && (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
+                  <Pressable
                     onPress={handleCancel}
                     style={{ alignSelf: "center", marginTop: 14 }}
                   >
-                    <AppText size={14} weight="bold" color={CARD_MUTED}>
+                    <AppText size={14} weight="bold" color={tc(CARD_MUTED)}>
                       Cancel ride
                     </AppText>
-                  </TouchableOpacity>
+                  </Pressable>
                 )}
               </View>
             )}
           </>
         )}
       </Animated.View>
+
+      {/* Bottom sheet — replaces all Alert.alert calls */}
+      <BottomSheetModal
+        visible={sheetVisible}
+        config={sheetConfig}
+        onClose={hideSheet}
+      />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   container: { flex: 1, backgroundColor: "#FFFFFF" },
   map: {
     width: SCREEN_WIDTH,
@@ -1720,11 +2056,6 @@ const styles = StyleSheet.create({
     backgroundColor: ACCENT,
     borderWidth: 3,
     borderColor: "#FFFFFF",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 5,
   },
   riderMarker: {
     width: 42,
@@ -1734,11 +2065,6 @@ const styles = StyleSheet.create({
     borderColor: ACCENT,
     overflow: "hidden",
     backgroundColor: "#FFF",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 5,
   },
   riderMarkerImg: { width: "100%", height: "100%" },
   bottomCard: {
@@ -1853,6 +2179,7 @@ const styles = StyleSheet.create({
     backgroundColor: INK,
     padding: 16,
     borderRadius: 32,
+    marginTop: 24,
   },
   riderAvatar: {
     width: 56,
@@ -1908,7 +2235,7 @@ const styles = StyleSheet.create({
 
 // Monochrome receipt card — black / white / gray only, deliberately kept
 // separate from the app's normal red-accented styles.
-const monoReceipt = StyleSheet.create({
+const monoReceipt = themedSheet({
   summaryContainer: {
     backgroundColor: "#FFFFFF",
     borderRadius: 16,

@@ -1,10 +1,10 @@
+import { tbd, tbg, tc, themedSheet } from "@/theme/themedSheet";
 import { useEffect } from "react";
 import {
   TouchableOpacity,
   TouchableOpacityProps,
   StyleSheet,
   ActivityIndicator,
-  View,
 } from "react-native";
 import Animated, {
   useSharedValue,
@@ -14,7 +14,7 @@ import Animated, {
   Easing,
   cancelAnimation,
 } from "react-native-reanimated";
-import { AppText } from "../texts/AppText";
+import { AppText } from "@/components/texts/AppText";
 import { useTheme } from "@/contexts/ThemeContext";
 
 interface RoundedButtonProps extends TouchableOpacityProps {
@@ -65,9 +65,9 @@ export const RoundedButton: React.FC<RoundedButtonProps> = ({
       style={[
         styles.button,
         {
-          backgroundColor: isOutline ? "transparent" : theme.primary,
+          backgroundColor: tbg(isOutline ? "transparent" : theme.primary, "theme.primary"),
           borderWidth: isOutline ? 2 : 0,
-          borderColor: isOutline ? theme.primary : "transparent",
+          borderColor: tbd(isOutline ? theme.primary : "transparent"),
         },
         (disabled || isLoading) && styles.disabled,
         style,
@@ -78,13 +78,13 @@ export const RoundedButton: React.FC<RoundedButtonProps> = ({
     >
       {isLoading ? (
         <Animated.View style={animatedStyle}>
-          <ActivityIndicator color={isOutline ? theme.primary : "#FFFFFF"} />
+          <ActivityIndicator color={tc(isOutline ? theme.primary : "#FFFFFF")} />
         </Animated.View>
       ) : (
         <AppText
           weight="bold"
           size={size}
-          color={isOutline ? theme.primary : "#FFFFFF"}
+          color={tc(isOutline ? theme.primary : "#FFFFFF")}
           style={styles.text}
         >
           {title}
@@ -94,7 +94,7 @@ export const RoundedButton: React.FC<RoundedButtonProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   button: {
     paddingVertical: 20,
     paddingHorizontal: 16,

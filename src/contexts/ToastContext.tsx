@@ -1,3 +1,4 @@
+import { themedSheet } from "@/theme/themedSheet";
 // ToastManager.tsx
 import Toast from "@/components/toasts/Toast";
 import React, {
@@ -8,7 +9,6 @@ import React, {
   useCallback,
 } from "react";
 import { StyleSheet, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 interface ToastData {
   id: number;
   message: string;
@@ -77,7 +77,7 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   toastContainer: {
     position: "absolute",
     top: 0,

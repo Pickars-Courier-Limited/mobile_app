@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useRef } from "react";
+import { isActiveDark } from "@/theme/themedSheet";
+import { useTheme } from "@/contexts/ThemeContext";
+import { themedSheet, tc, tbg, tbd } from "@/theme/themedSheet";
+import { useEffect, useRef } from "react";
 import {
   View,
   StyleSheet,
@@ -8,7 +11,7 @@ import {
   Easing,
   Platform,
 } from "react-native";
-import { AppText } from "../texts/AppText";
+import { AppText } from "@/components/texts/AppText";
 
 interface ToastProps {
   message: string;
@@ -18,6 +21,7 @@ interface ToastProps {
 }
 
 const Toast: React.FC<ToastProps> = ({ message, type, title, description }) => {
+  useTheme(); // re-render when the theme changes
   const { width } = useWindowDimensions();
   const slideAnim = useRef(new Animated.Value(-200)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -60,7 +64,7 @@ const Toast: React.FC<ToastProps> = ({ message, type, title, description }) => {
     }).start();
   };
 
-  const accentColor = type === "success" ? "#16AD2A" : "#FF3B30";
+  const accentColor = type === "success" ? "#16A34A" : isActiveDark() ? "#FC0404" : "#FF0000";
 
   return (
     <Animated.View
@@ -77,18 +81,18 @@ const Toast: React.FC<ToastProps> = ({ message, type, title, description }) => {
         <View style={styles.contentRow}>
           <View style={styles.textColumn}>
             {/* All text now forced to #FFFFFF */}
-            <AppText size={16} color="#FFFFFF" weight="bold">
+            <AppText size={16} color={tc("#FFFFFF")} weight="bold">
               {title || (type === "success" ? "Success" : "Error")}
             </AppText>
 
-            <AppText size={14} color="#FFFFFF" style={styles.messageText}>
+            <AppText size={14} color={tc("#FFFFFF")} style={styles.messageText}>
               {message}
             </AppText>
 
             {description && (
               <AppText
                 size={12}
-                color="#FFFFFF"
+                color={tc("#FFFFFF")}
                 style={[styles.descText, { opacity: 0.8 }]}
               >
                 {description}
@@ -102,7 +106,7 @@ const Toast: React.FC<ToastProps> = ({ message, type, title, description }) => {
                 style={[
                   styles.bar,
                   {
-                    backgroundColor: accentColor,
+                    backgroundColor: tbg(accentColor),
                     width: progressWidth.interpolate({
                       inputRange: [0, 1],
                       outputRange: ["100%", "0%"],
@@ -114,7 +118,7 @@ const Toast: React.FC<ToastProps> = ({ message, type, title, description }) => {
           </View>
 
           <TouchableOpacity onPress={dismissToast} style={styles.closeArea}>
-            <AppText color="#FFFFFF" style={{ opacity: 0.5 }} size={16}>
+            <AppText color={tc("#FFFFFF")} style={{ opacity: 0.5 }} size={16}>
               ✕
             </AppText>
           </TouchableOpacity>
@@ -124,23 +128,19 @@ const Toast: React.FC<ToastProps> = ({ message, type, title, description }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   wrapper: {
     position: "absolute",
     alignSelf: "center",
     zIndex: 99999,
   },
   container: {
-    backgroundColor: "#1C1C1E",
+    backgroundColor: "#17140F",
     borderRadius: 16,
     padding: 18, // Slightly more padding for a better feel
     borderWidth: 1,
     borderColor: "#333",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 10,
+
   },
   contentRow: {
     flexDirection: "row",

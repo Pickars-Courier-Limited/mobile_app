@@ -1,3 +1,6 @@
+import { BlurBackdrop } from "@/components/modals/BlurBackdrop";
+import { useTheme } from "@/contexts/ThemeContext";
+import { themedSheet, tc, tbg, tbd } from "@/theme/themedSheet";
 import React, { useEffect, useRef } from "react";
 import {
   View,
@@ -18,15 +21,15 @@ import { AppText } from "@/components/texts/AppText";
  * "release ticket" — notched card, dashed rules, itemized notes list —
  * instead of a generic bottom-sheet dialog.
  */
-const INK = "#17140F";
+const INK = "#111111";
 const ACCENT = "#FF0000"; // beacon-orange, matched to the rest of the app
-const ACCENT_DIM = "#FF000008";
+const ACCENT_DIM = "rgba(255,0,0,0.031)";
 const MONO = Platform.select({
   ios: "Courier",
   android: "monospace",
   default: "monospace",
 });
-const PAGE_BG = "#F4F4F4";
+const PAGE_BG = "#FFFFFF";
 
 export const AppUpdateModal: React.FC<any> = ({
   visible,
@@ -34,6 +37,7 @@ export const AppUpdateModal: React.FC<any> = ({
   onUpdate,
   onLater,
 }) => {
+  useTheme(); // re-render when the theme changes
   const slideAnim = useRef(new Animated.Value(500)).current;
 
   useEffect(() => {
@@ -53,7 +57,7 @@ export const AppUpdateModal: React.FC<any> = ({
   return (
     <RNModal visible={visible} transparent animationType="none">
       <View style={styles.modalOverlay}>
-        <BlurView intensity={20} style={StyleSheet.absoluteFill} />
+        <BlurBackdrop />
 
         <Animated.View
           style={[
@@ -72,7 +76,7 @@ export const AppUpdateModal: React.FC<any> = ({
                 <AppText
                   size={10.5}
                   weight="bold"
-                  color={ACCENT}
+                  color={tc(ACCENT)}
                   style={[
                     styles.monoText,
                     { letterSpacing: 1.5, marginBottom: 6 },
@@ -82,7 +86,7 @@ export const AppUpdateModal: React.FC<any> = ({
                 </AppText>
                 <View style={styles.iconRow}>
                   <View style={styles.iconBox}>
-                    <Download size={20} color={ACCENT} />
+                    <Download size={20} color={tc(ACCENT)} />
                   </View>
                 </View>
               </View>
@@ -92,7 +96,7 @@ export const AppUpdateModal: React.FC<any> = ({
                   onPress={onLater}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
-                  <X size={22} color="#00000060" />
+                  <X size={22} color={tc("#00000060")} />
                 </TouchableOpacity>
               )}
             </View>
@@ -104,7 +108,7 @@ export const AppUpdateModal: React.FC<any> = ({
               <AppText
                 size={19}
                 weight="bold"
-                color={INK}
+                color={tc(INK)}
                 style={{ marginBottom: 8 }}
               >
                 {updateData?.title}
@@ -112,7 +116,7 @@ export const AppUpdateModal: React.FC<any> = ({
               <AppText
                 size={14}
                 weight="regular"
-                color="#666"
+                color={tc("#666")}
                 style={{ lineHeight: 20 }}
               >
                 {updateData?.description}
@@ -129,7 +133,7 @@ export const AppUpdateModal: React.FC<any> = ({
                   <AppText
                     size={11.5}
                     weight="bold"
-                    color="#00000060"
+                    color={tc("#00000060")}
                     style={[
                       styles.monoText,
                       { letterSpacing: 1, marginBottom: 10 },
@@ -142,7 +146,7 @@ export const AppUpdateModal: React.FC<any> = ({
                       <AppText
                         size={12.5}
                         weight="bold"
-                        color={ACCENT}
+                        color={tc(ACCENT)}
                         style={[styles.monoText, { width: 20 }]}
                       >
                         {String(i + 1).padStart(2, "0")}
@@ -150,7 +154,7 @@ export const AppUpdateModal: React.FC<any> = ({
                       <AppText
                         size={14}
                         weight="medium"
-                        color={INK}
+                        color={tc(INK)}
                         style={{ flex: 1 }}
                       >
                         {note}
@@ -169,7 +173,7 @@ export const AppUpdateModal: React.FC<any> = ({
                 <AppText
                   size={15}
                   weight="bold"
-                  color="#FFF"
+                  color={tc("#FFF")}
                   style={[styles.monoText, { letterSpacing: 0.5 }]}
                 >
                   UPDATE NOW
@@ -178,7 +182,7 @@ export const AppUpdateModal: React.FC<any> = ({
 
               {!updateData?.forceUpdate && (
                 <TouchableOpacity style={styles.laterButton} onPress={onLater}>
-                  <AppText size={14} weight="bold" color={INK}>
+                  <AppText size={14} weight="bold" color={tc(INK)}>
                     Maybe Later
                   </AppText>
                 </TouchableOpacity>
@@ -191,11 +195,10 @@ export const AppUpdateModal: React.FC<any> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   modalOverlay: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.3)",
   },
   sheetWrapper: {
     paddingHorizontal: 16,

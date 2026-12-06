@@ -1,28 +1,29 @@
+import { GlassBackButton } from "@/components/ui/GlassBackButton";
+import { isActiveDark } from "@/theme/themedSheet";
+import { themedSheet, tc, tbg, tbd } from "@/theme/themedSheet";
 import { useState, useRef, useEffect, Fragment } from "react";
 import {
   StyleSheet,
   View,
-  TouchableOpacity,
+  Pressable,
   ScrollView,
   Platform,
   StatusBar,
   KeyboardAvoidingView,
-  Dimensions,
   Animated,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useDispatch } from "react-redux";
+import { useAppDispatch } from "@/store/hooks";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useToast } from "@/contexts/ToastContext";
 import { AppText } from "@/components/texts/AppText";
 import { AppTextInput } from "@/components/inputs/AppTextInput";
-import { GooglePlacesAutocomplete } from "@/helpers/CustomGoogleAutoComplete";
-import { calculateTotalDistancePrice } from "@/api/Rides/Rides";
-import { GOOGLE_DIRECTIONS_API_KEY } from "@/helpers/routeHelper";
+import { GooglePlacesAutocomplete } from "@/components/inputs/GooglePlacesAutocomplete";
+import { calculateTotalDistancePrice } from "@/store/slices/rides";
+import { GOOGLE_DIRECTIONS_API_KEY } from "@/utils/route";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 type DeliveryDestination = {
   id: string;
@@ -51,16 +52,15 @@ type PickupLocation = {
  * their keep rather than decorating a plain list. A dashed route line
  * stitches them together, same motif as the sidebar and the map pin.
  */
-const ACCENT = "#ff0000";
-const ACCENT_DIM = "#ff000012";
-const INK_CARD = "#17140F";
+const ACCENT = "#FF0000";
+const ACCENT_DIM = "rgba(255,0,0,0.071)";
+const INK_CARD = "#111111";
 const MONO = Platform.select({
   ios: "Courier",
   android: "monospace",
   default: "monospace",
 });
 const RADIUS = { sm: 12, md: 16, lg: 22, xl: 28, pill: 999 };
-
 
 const PORT_HARCOURT_COORDS = "4.8156,7.0498";
 const PORT_HARCOURT_RADIUS = "25000";
@@ -77,12 +77,12 @@ const PACKAGE_OPTIONS = [
 
 function useBrandColors(isDark: boolean) {
   return {
-    bg: isDark ? "#0B0B0D" : "#FFFFFF",
-    surface: isDark ? "#1B1B1F" : "#F7F7F9",
-    surfaceAlt: isDark ? "#141417" : "#EFEFF2",
-    border: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
+    bg: isDark ? "#000000" : "#FFFFFF",
+    surface: isDark ? "#121212" : "#F4F4F4",
+    surfaceAlt: isDark ? "#121212" : "#F4F4F4",
+    border: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.07)",
     textPrimary: isDark ? "#FFFFFF" : "#111111",
-    textMuted: isDark ? "#8B8B93" : "#6B6B72",
+    textMuted: isDark ? "#8E8E93" : "#666666",
     accent: ACCENT,
     accentDim: ACCENT_DIM,
   };
@@ -118,13 +118,13 @@ function ShimmerPlaceholder({
   return (
     <View
       style={[
-        { width, height, backgroundColor: "#E1E9EE", overflow: "hidden" },
+        { width, height, backgroundColor: tbg("#E1E9EE"), overflow: "hidden" },
         style,
       ]}
     >
       <Animated.View style={{ flex: 1, transform: [{ translateX }] }}>
         <LinearGradient
-          colors={["#E1E9EE", "#F2F6F8", "#E1E9EE"]}
+          colors={isActiveDark() ? ["#121212", "#262626", "#121212"] : ["#F4F4F4", "#FFFFFF", "#F4F4F4"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={StyleSheet.absoluteFill}
@@ -142,7 +142,7 @@ function ShimmerLoader() {
       <View
         style={[
           styles.sectionCard,
-          { backgroundColor: "#FFFFFF", marginBottom: 20 },
+          { backgroundColor: tbg("#FFFFFF"), marginBottom: 20 },
         ]}
       >
         <View style={{ flexDirection: "row", gap: 10, marginBottom: 12 }}>
@@ -165,7 +165,7 @@ function ShimmerLoader() {
       </View>
 
       {/* Destination Card Shimmer */}
-      <View style={[styles.destinationCard, { backgroundColor: "#FFFFFF" }]}>
+      <View style={[styles.destinationCard, { backgroundColor: tbg("#FFFFFF") }]}>
         <View
           style={{
             flexDirection: "row",
@@ -224,7 +224,7 @@ export default function DeliveryLocationsScreen() {
   const colors = useBrandColors(isDark);
   const router = useRouter();
   const { addToast } = useToast();
-  const dispatch = useDispatch<any>();
+  const dispatch = useAppDispatch();
 
   const pickupRef = useRef<any>(null);
   const destinationRefs = useRef<Record<string, any>>({});
@@ -471,26 +471,21 @@ export default function DeliveryLocationsScreen() {
       <View
         style={[
           styles.header,
-          { borderColor: colors.border, backgroundColor: theme.background },
+          { borderColor: tbd(colors.border, "border"), backgroundColor: theme.background },
         ]}
       >
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={() => router.back()}
-        >
-          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
-        </TouchableOpacity>
+        <GlassBackButton style={styles.backButton} />
 
         <View style={styles.headerTitleWrap}>
           <AppText
             size={10}
             weight="bold"
-            color={colors.accent}
+            color={tc(colors.accent)}
             style={[styles.monoText, { letterSpacing: 1.5 }]}
           >
             PICKARS
           </AppText>
-          <AppText size={15} weight="bold" color={colors.textPrimary}>
+          <AppText size={15} weight="bold" color={tc(colors.textPrimary)}>
             New Delivery
           </AppText>
         </View>
@@ -521,25 +516,25 @@ export default function DeliveryLocationsScreen() {
                 <View
                   style={[
                     styles.sectionIconBubble,
-                    { backgroundColor: colors.surfaceAlt },
+                    { backgroundColor: tbg(colors.surfaceAlt, "surfaceAlt") },
                   ]}
                 >
                   <Ionicons
                     name="storefront"
                     size={15}
-                    color={colors.textPrimary}
+                    color={tc(colors.textPrimary)}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
                   <AppText
                     size={10}
                     weight="bold"
-                    color={colors.textMuted}
+                    color={tc(colors.textMuted)}
                     style={[styles.monoText, { letterSpacing: 1 }]}
                   >
                     START
                   </AppText>
-                  <AppText size={17} weight="bold" color={colors.textPrimary}>
+                  <AppText size={17} weight="bold" color={tc(colors.textPrimary)}>
                     Picking from?
                   </AppText>
                 </View>
@@ -549,7 +544,7 @@ export default function DeliveryLocationsScreen() {
                 <GooglePlacesAutocomplete
                   ref={pickupRef}
                   placeholder="Search your pickup location (shop, home, office...)"
-                  onPress={(data, details = null) => {
+                  onPress={(data: any, details: any) => {
                     const lat = details?.geometry?.location?.lat || 0;
                     const lng = details?.geometry?.location?.lng || 0;
                     updatePickup({
@@ -578,12 +573,13 @@ export default function DeliveryLocationsScreen() {
                   styles={{
                     container: { flex: 0 },
                     textInput: {
+                      fontFamily: "Lufga-Regular",
                       height: 52,
                       borderRadius: 16,
                       paddingHorizontal: 16,
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      color: colors.textPrimary,
+                      backgroundColor: tbg(colors.surface, "surface"),
+                      borderColor: tbd(colors.border, "border"),
+                      color: tc(colors.textPrimary, "textPrimary"),
                       borderWidth: 1,
                       marginTop: 0,
                       fontSize: 13,
@@ -593,9 +589,9 @@ export default function DeliveryLocationsScreen() {
                       top: 56,
                       left: 0,
                       right: 0,
-                      backgroundColor: colors.surfaceAlt,
+                      backgroundColor: tbg(colors.surfaceAlt, "surfaceAlt"),
                       borderRadius: 16,
-                      borderColor: colors.border,
+                      borderColor: tbd(colors.border, "border"),
                       borderWidth: 1,
                       zIndex: 3000,
                       elevation: 12,
@@ -605,16 +601,16 @@ export default function DeliveryLocationsScreen() {
               </View>
 
               {pickup.address && (
-                <TouchableOpacity onPress={clearPickup} style={styles.clearBtn}>
+                <Pressable onPress={clearPickup} style={styles.clearBtn}>
                   <Ionicons
                     name="close-circle"
                     size={14}
-                    color={colors.accent}
+                    color={tc(colors.accent)}
                   />
-                  <AppText size={12} color={colors.accent}>
+                  <AppText size={12} color={tc(colors.accent)}>
                     Clear Pickup
                   </AppText>
-                </TouchableOpacity>
+                </Pressable>
               )}
             </View>
 
@@ -622,7 +618,7 @@ export default function DeliveryLocationsScreen() {
             {showDestinations && (
               <>
                 <View style={[styles.titleContainer, { marginTop: 26 }]}>
-                  <AppText size={17} weight="bold" color={colors.textPrimary}>
+                  <AppText size={17} weight="bold" color={tc(colors.textPrimary)}>
                     Sending to?
                   </AppText>
                 </View>
@@ -634,7 +630,7 @@ export default function DeliveryLocationsScreen() {
                         pointerEvents="none"
                         style={[
                           styles.stopConnector,
-                          { borderLeftColor: colors.accent },
+                          { borderLeftColor: tbd(colors.accent, "accent") },
                         ]}
                       />
                     )}
@@ -656,16 +652,16 @@ export default function DeliveryLocationsScreen() {
                   </Fragment>
                 ))}
 
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  style={[styles.addStopButton, { borderColor: colors.accent }]}
+                <Pressable
+
+                  style={[styles.addStopButton, { borderColor: tbd(colors.accent, "accent") }]}
                   onPress={addDeliveryStop}
                 >
-                  <Ionicons name="add-circle" size={22} color={colors.accent} />
-                  <AppText size={15} weight="bold" color={colors.accent}>
+                  <Ionicons name="add-circle" size={22} color={tc(colors.accent)} />
+                  <AppText size={15} weight="bold" color={tc(colors.accent)}>
                     Add Another Delivery Location
                   </AppText>
-                </TouchableOpacity>
+                </Pressable>
               </>
             )}
           </ScrollView>
@@ -675,11 +671,10 @@ export default function DeliveryLocationsScreen() {
           <View
             style={[
               styles.footerContainer,
-              { backgroundColor: colors.bg, borderColor: colors.border },
+              { backgroundColor: tbg(colors.bg, "bg"), borderColor: tbd(colors.border, "border") },
             ]}
           >
-            <TouchableOpacity
-              activeOpacity={0.9}
+            <Pressable
               disabled={isLoadingCalculatePrice}
               onPress={handleProceed}
               style={{ borderRadius: RADIUS.pill, overflow: "hidden" }}
@@ -694,12 +689,12 @@ export default function DeliveryLocationsScreen() {
                   colors={["#ff0000", ACCENT]}
                   style={styles.ctaCircle}
                 >
-                  <Ionicons name="checkmark-done" size={17} color="#FFFFFF" />
+                  <Ionicons name="checkmark-done" size={17} color={tc("#FFFFFF")} />
                 </LinearGradient>
                 <AppText
                   size={15}
                   weight="bold"
-                  color="#FFFFFF"
+                  color={tc("#FFFFFF")}
                   style={{ flex: 1, marginLeft: 12 }}
                 >
                   {isLoadingCalculatePrice
@@ -707,10 +702,10 @@ export default function DeliveryLocationsScreen() {
                     : `Confirm Destinations (${destinations.length})`}
                 </AppText>
                 <View style={styles.ctaCircleOutline}>
-                  <Ionicons name="arrow-forward" size={16} color="#000" />
+                  <Ionicons name="arrow-forward" size={16} color={tc("#000")} />
                 </View>
               </LinearGradient>
-            </TouchableOpacity>
+            </Pressable>
           </View>
         )}
       </KeyboardAvoidingView>
@@ -745,7 +740,7 @@ function DestinationCard({
         styles.destinationCard,
         {
           backgroundColor: theme.background,
-          borderColor: colors.border,
+          borderColor: tbd(colors.border, "border"),
           zIndex,
         },
       ]}
@@ -755,13 +750,13 @@ function DestinationCard({
           <View
             style={[
               styles.stopCountBadge,
-              { backgroundColor: colors.accentDim },
+              { backgroundColor: tbg(colors.accentDim, "accentDim") },
             ]}
           >
             <AppText
               size={12}
               weight="bold"
-              color={colors.accent}
+              color={tc(colors.accent)}
               style={[styles.monoText, { letterSpacing: 0.5 }]}
             >
               STOP {stopNumber}
@@ -770,19 +765,19 @@ function DestinationCard({
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           {hasAddress && (
-            <TouchableOpacity onPress={() => onClear(dest.id)}>
-              <Ionicons name="close-circle" size={18} color={colors.accent} />
-            </TouchableOpacity>
+            <Pressable onPress={() => onClear(dest.id)}>
+              <Ionicons name="close-circle" size={18} color={tc(colors.accent)} />
+            </Pressable>
           )}
           {showDelete && (
-            <TouchableOpacity onPress={() => onDelete(dest.id)}>
-              <Ionicons name="trash-outline" size={18} color={colors.accent} />
-            </TouchableOpacity>
+            <Pressable onPress={() => onDelete(dest.id)}>
+              <Ionicons name="trash-outline" size={18} color={tc(colors.accent)} />
+            </Pressable>
           )}
         </View>
       </View>
 
-      <AppText size={14} weight="medium" color={colors.textPrimary}>
+      <AppText size={14} weight="medium" color={tc(colors.textPrimary)}>
         Delivery Address
       </AppText>
 
@@ -790,7 +785,7 @@ function DestinationCard({
         <GooglePlacesAutocomplete
           ref={registerRef}
           placeholder="Search delivery location (customer's home, office...)"
-          onPress={(data, details = null) => {
+          onPress={(data: any, details: any) => {
             const lat = details?.geometry?.location?.lat || 0;
             const lng = details?.geometry?.location?.lng || 0;
             onUpdate(dest.id, {
@@ -820,12 +815,13 @@ function DestinationCard({
           styles={{
             container: { flex: 0 },
             textInput: {
+                      fontFamily: "Lufga-Regular",
               height: 52,
               borderRadius: 16,
               paddingHorizontal: 16,
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              color: colors.textPrimary,
+              backgroundColor: tbg(colors.surface, "surface"),
+              borderColor: tbd(colors.border, "border"),
+              color: tc(colors.textPrimary, "textPrimary"),
               borderWidth: 1,
               marginTop: 10,
               fontSize: 13,
@@ -835,9 +831,9 @@ function DestinationCard({
               top: 66,
               left: 0,
               right: 0,
-              backgroundColor: colors.surfaceAlt,
+              backgroundColor: tbg(colors.surfaceAlt, "surfaceAlt"),
               borderRadius: 16,
-              borderColor: colors.border,
+              borderColor: tbd(colors.border, "border"),
               borderWidth: 1,
               zIndex: zIndex + 1000,
               elevation: 14,
@@ -847,7 +843,7 @@ function DestinationCard({
       </View>
 
       {dest.addressError && (
-        <AppText size={12} color="#FF3B30" style={{ marginTop: 6 }}>
+        <AppText size={12} color={tc("#FF3B30")} style={{ marginTop: 6 }}>
           {dest.addressError}
         </AppText>
       )}
@@ -889,7 +885,7 @@ function DestinationCard({
             {PACKAGE_OPTIONS.map((opt) => {
               const isSelected = selectedPackages.includes(opt);
               return (
-                <TouchableOpacity
+                <Pressable
                   key={opt}
                   onPress={() => togglePackage(dest.id, opt)}
                   style={[
@@ -905,7 +901,7 @@ function DestinationCard({
                   >
                     {opt}
                   </AppText>
-                </TouchableOpacity>
+                </Pressable>
               );
             })}
           </View>
@@ -929,7 +925,7 @@ function DestinationCard({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   container: { flex: 1 },
   header: {
     flexDirection: "row",

@@ -1,59 +1,44 @@
-import React, { useEffect, useRef, useState } from "react";
+import { FadeInUp } from "@/theme/animations";
+import { BlurBackdrop } from "@/components/modals/BlurBackdrop";
+import React, { useEffect, useState } from "react";
 import {
   Modal,
   View,
   TouchableOpacity,
-  TouchableWithoutFeedback,
   StyleSheet,
-  Animated,
   Dimensions,
   Platform,
   StatusBar,
-  Image,
   ScrollView,
-  Easing,
 } from "react-native";
+import { Image } from "expo-image";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter, usePathname } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import {
+  isCallToggleAdmin,
+  isPushAdmin,
+  isSupportAdmin,
+} from "@/config/admins";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
-
-// Import the standalone animated rider map
-import AnimatedRiderMap from "@/components/animations/AnimatedRiderMap";
-import { removeAuthToken } from "@/api/authStorage";
 import { useAuth } from "@/contexts/AuthContext";
-import { useDispatch, useSelector } from "react-redux";
-import { getUserProfile, selectUserProfile } from "@/api/User/userSlice";
+import { refreshWalletBalance } from "@/components/app/WalletSync";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { getUserProfile, selectUserProfile } from "@/store/slices/user";
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
-const DRAWER_WIDTH = Math.min(340, SCREEN_WIDTH * 0.95);
+const { width: SCREEN_WIDTH } = Dimensions.get("window");
+const DRAWER_WIDTH = Math.min(320, SCREEN_WIDTH * 0.86);
 
 const USER_PROFILE_KEY = "@pickars_user_profile";
 
-/**
- * VISUAL IDENTITY — "Waybill"
- */
-const INK = "#17140F";
-const ACCENT = "#ff0000";
-const MONO = Platform.select({
-  ios: "Courier",
-  android: "monospace",
-  default: "monospace",
-});
-
 const STATUS_BAR_HEIGHT =
-  Platform.OS === "android" ? StatusBar.currentHeight || 24 : 44;
+  Platform.OS === "android" ? StatusBar.currentHeight || 24 : 52;
 
 const DEFAULT_AVATAR = require("../../../assets/images/rider.png");
 
-const RADIUS = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 24,
-  pill: 999,
-};
+// Survives parent remounts (e.g. when toggling theme or returning from a route)
+let keepDrawerOpen = false;
 
 type SidebarDrawerProps = {
   visible: boolean;
@@ -63,7 +48,6 @@ type SidebarDrawerProps = {
   userAvatarUrl?: string;
 };
 
-// ==================== ASYNC STORAGE HELPERS ====================
 const saveProfileToStorage = async (profile: any) => {
   try {
     await AsyncStorage.setItem(USER_PROFILE_KEY, JSON.stringify(profile));
@@ -94,65 +78,52 @@ const MENU_ITEMS = [
   {
     key: "profile",
     label: "Profile",
-    description: "Manage your account and personal details",
+    description: "Account & personal details",
     icon: "person-outline" as const,
     route: "(sidebar)/profile",
   },
   {
     key: "orders",
     label: "Your Rides",
-    description: "Track current and past deliveries",
+    description: "Current & past deliveries",
     icon: "receipt-outline" as const,
     route: "(sidebar)/ride_history",
   },
   {
+    key: "support",
+    label: "Support",
+    description: "Report a ride or message us",
+    icon: "headset-outline" as const,
+    route: "/support",
+  },
+  {
     key: "settings",
     label: "Settings",
-    description: "App preferences and security",
+    description: "Preferences & security",
     icon: "settings-outline" as const,
     route: "/settings",
   },
 ];
 
-// Simple Shimmer Loader Component
-const Shimmer = ({ style }: { style?: any }) => {
-  const shimmerAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const shimmerLoop = Animated.loop(
-      Animated.timing(shimmerAnim, {
-        toValue: 1,
-        duration: 1400,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: true,
-      })
-    );
-    shimmerLoop.start();
-    return () => shimmerLoop.stop();
-  }, [shimmerAnim]);
-
-  const translateX = shimmerAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-200, 200],
-  });
-
-  return (
-    <View
-      style={[
-        style,
-        { overflow: "hidden", backgroundColor: "rgba(255,255,255,0.08)" },
-      ]}
-    >
-      <Animated.View
-        style={{
-          ...StyleSheet.absoluteFillObject,
-          transform: [{ translateX }],
-          backgroundColor: "rgba(255,255,255,0.3)",
-        }}
-      />
-    </View>
-  );
+const ADMIN_ITEM = {
+  key: "admin",
+  label: "Admin",
+  description: "Bonuses, vouchers, calls & push",
+  icon: "shield-checkmark-outline" as const,
+  route: "/admin",
 };
+
+const SUPPORT_INBOX_ITEM = {
+  key: "support_inbox",
+  label: "Support inbox",
+  description: "Reports, complaints & messages",
+  icon: "file-tray-full-outline" as const,
+  route: "/support_inbox",
+};
+
+const Skeleton = ({ style, color }: { style?: any; color: string }) => (
+  <View style={[style, { backgroundColor: color, overflow: "hidden" }]} />
+);
 
 export function SidebarDrawer({
   visible,
@@ -161,35 +132,40 @@ export function SidebarDrawer({
   userEmail = "",
   userAvatarUrl,
 }: SidebarDrawerProps) {
-  const { theme, isDark } = useTheme();
+  const { theme, isDark, toggleTheme } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
   const { logout } = useAuth();
-  const reduxProfile = useSelector(selectUserProfile);
-  const dispatch = useDispatch();
+  const reduxProfile = useAppSelector(selectUserProfile);
+  const dispatch = useAppDispatch();
 
+  const [isOpen, setIsOpen] = useState(visible || keepDrawerOpen);
   const [profile, setProfile] = useState<any>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
-
-  // Drawer entry animations
-  const translateX = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
-  const backdropOpacity = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.95)).current;
-
-  // Logout confirmation modal animations
-  const logoutSlideAnim = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
-  const logoutBackdropOpacity = useRef(new Animated.Value(0)).current;
-
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
-  // ==================== PROFILE FETCH + CACHE ====================
+  // Open whenever parent sets visible=true, and remember it across remounts
   useEffect(() => {
-    if (!visible) return;
+    if (visible) {
+      keepDrawerOpen = true;
+      setIsOpen(true);
+    }
+  }, [visible]);
+
+  const handleClose = () => {
+    keepDrawerOpen = false;
+    setIsOpen(false);
+    onClose();
+  };
+
+  const isAdmin =
+    isCallToggleAdmin(profile?.email) || isPushAdmin(profile?.email);
+
+  useEffect(() => {
+    if (!isOpen) return;
 
     const initializeProfile = async () => {
       setLoadingProfile(true);
-
-      // First: Load cached profile from AsyncStorage for instant display
       const cachedProfile = await loadProfileFromStorage();
       if (cachedProfile) {
         setProfile(cachedProfile);
@@ -197,624 +173,536 @@ export function SidebarDrawer({
         setProfile(reduxProfile);
       }
 
-      // Then: Fetch fresh profile and update cache
       try {
         const freshProfile = await dispatch(getUserProfile()).unwrap();
         setProfile(freshProfile);
         await saveProfileToStorage(freshProfile);
       } catch (error) {
         console.error("Failed to fetch fresh profile:", error);
-        // Keep cached version
       } finally {
         setLoadingProfile(false);
       }
     };
 
     initializeProfile();
-  }, [visible]);
+  }, [isOpen]);
 
-  // Drawer Animation
+  const walletBalance = Number(
+    (reduxProfile as any)?.walletBalance ?? profile?.walletBalance ?? 0,
+  );
+  const coinText = `₦${walletBalance.toLocaleString("en-NG", {
+    maximumFractionDigits: 2,
+  })}`;
+
   useEffect(() => {
+    if (isOpen) refreshWalletBalance(dispatch);
+  }, [isOpen, dispatch]);
 
-    if (visible) {
-      Animated.parallel([
-        Animated.spring(translateX, {
-          toValue: 0,
-          useNativeDriver: true,
-          friction: 10,
-          tension: 5,
-        }),
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          useNativeDriver: true,
-          friction: 10,
-          tension: 5,
-        }),
-        Animated.timing(backdropOpacity, {
-          toValue: 1,
-          duration: 5,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } else {
-      Animated.parallel([
-        Animated.timing(translateX, {
-          toValue: -DRAWER_WIDTH,
-          duration: 10,
-          useNativeDriver: true,
-        }),
-        Animated.timing(scaleAnim, {
-          toValue: 0.95,
-          duration: 7,
-          useNativeDriver: true,
-        }),
-        Animated.timing(backdropOpacity, {
-          toValue: 0,
-          duration: 10,
-          useNativeDriver: true,
-        }),
-      ]).start();
+  useEffect(() => {
+    if (reduxProfile) {
+      setProfile((p: any) => ({ ...(p || {}), ...reduxProfile }));
     }
+  }, [reduxProfile]);
 
-    return () => {
-   
-    };
-  }, [visible]);
-
-  const drawerBg = theme.newBg || (isDark ? "#0B0B0D" : "#F8F8FA");
-  const cardBg = isDark ? "rgba(255,255,255,0.07)" : "#FFFFFF";
-  const cardBorder = isDark ? "rgba(255,255,255,0.08)" : "rgba(20,19,15,0.07)";
-  const sectionLabelColor = isDark
-    ? "rgba(255,255,255,0.48)"
-    : "rgba(0,0,0,0.45)";
-  const routeLineColor = isDark
-    ? "rgba(232,89,12,0.45)"
-    : "rgba(232,89,12,0.55)";
-
+  // Keep the drawer open when navigating so returning to Home keeps it open
   const handleNavigate = (route: string) => {
+    keepDrawerOpen = true;
     router.push(route as any);
-    setTimeout(() => onClose(), 100);
   };
 
-  const openLogoutConfirm = () => {
-    setShowLogoutModal(true);
-    Animated.parallel([
-      Animated.spring(logoutSlideAnim, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 70,
-        friction: 12,
-      }),
-      Animated.timing(logoutBackdropOpacity, {
-        toValue: 1,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-    ]).start();
+  // Keep the drawer open when toggling light/dark mode
+  const handleToggleTheme = () => {
+    keepDrawerOpen = true;
+    toggleTheme();
   };
 
   const capitalize = (name = "") =>
     name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
 
-  const closeLogoutModal = () => {
-    Animated.parallel([
-      Animated.timing(logoutSlideAnim, {
-        toValue: SCREEN_HEIGHT,
-        duration: 280,
-        useNativeDriver: true,
-      }),
-      Animated.timing(logoutBackdropOpacity, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: true,
-      }),
-    ]).start(() => setShowLogoutModal(false));
-  };
-
   const confirmLogout = async () => {
     setShowLogoutModal(false);
+    keepDrawerOpen = false;
+    setIsOpen(false);
+    onClose();
     try {
-      await removeAuthToken();
       await logout();
-      // Optional: Clear cached profile on logout
-      await AsyncStorage.removeItem(USER_PROFILE_KEY);
     } catch (error) {
       console.error("Logout error:", error);
-      router.replace("/(auth)/onboarding");
+      router.replace("/(auth)/login");
     }
   };
 
+  const supportAdmin = isSupportAdmin(profile?.email);
+  const navItems = [
+    ...MENU_ITEMS,
+    ...(supportAdmin ? [SUPPORT_INBOX_ITEM] : []),
+    ...(isAdmin ? [ADMIN_ITEM] : []),
+  ];
+  const avatarUri = profile?.imageUrl || userAvatarUrl || profile?.avatar;
+
+  if (!isOpen) return null;
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      onRequestClose={onClose}
-    >
-      <StatusBar
-        translucent
-        backgroundColor="transparent"
-        barStyle="light-content"
-      />
+    <View style={[StyleSheet.absoluteFill, styles.overlayRoot]}>
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
 
-      <View style={StyleSheet.absoluteFill}>
-        {/* Backdrop */}
-        <TouchableWithoutFeedback onPress={onClose}>
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: "rgba(0,0,0,0.45)", opacity: backdropOpacity },
-            ]}
-          />
-        </TouchableWithoutFeedback>
+      {/* Backdrop */}
+      <BlurBackdrop onPress={handleClose} />
 
-        {/* Drawer Container */}
-        <Animated.View
-          style={[
-            styles.drawer,
-            {
-              backgroundColor: drawerBg,
-              transform: [{ translateX }, { scale: scaleAnim }],
-            },
-          ]}
-        >
-          {/* Ink header */}
-          <View style={[styles.header, { paddingTop: STATUS_BAR_HEIGHT + 48 }]}>
-            <View style={styles.identityRow}>
-              {/* Avatar with shimmer */}
-              <View style={styles.avatarRing}>
-                {loadingProfile && !profile ? (
-                  <Shimmer
-                    style={{ width: "100%", height: "100%", borderRadius: 18 }}
+      {/* Drawer */}
+      <View style={[styles.drawer, { backgroundColor: theme.background }]}>
+        {/* Top Header */}
+        <View style={[styles.header, { paddingTop: STATUS_BAR_HEIGHT + 12 }]}>
+          <View style={styles.identityRow}>
+            <View
+              style={[styles.avatarWrap, { backgroundColor: theme.surface }]}
+            >
+              {loadingProfile && !profile ? (
+                <Skeleton
+                  color={theme.surface}
+                  style={{ width: "100%", height: "100%", borderRadius: 24 }}
+                />
+              ) : avatarUri ? (
+                <Image
+                  source={{ uri: avatarUri }}
+                  style={styles.avatarImg}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                />
+              ) : (
+                <Image
+                  source={DEFAULT_AVATAR}
+                  style={styles.avatarImg}
+                  contentFit="cover"
+                  transition={0}
+                />
+              )}
+            </View>
+
+            <View style={styles.identityText}>
+              {loadingProfile && !profile ? (
+                <>
+                  <Skeleton
+                    color={theme.surface}
+                    style={{
+                      width: "65%",
+                      height: 16,
+                      borderRadius: 6,
+                      marginBottom: 6,
+                    }}
                   />
-                ) : userAvatarUrl || profile?.avatar ? (
-                  <Image
-                    source={{ uri: userAvatarUrl || profile?.avatar }}
-                    style={styles.avatarImg}
+                  <Skeleton
+                    color={theme.surface}
+                    style={{ width: "85%", height: 12, borderRadius: 6 }}
                   />
-                ) : (
-                  <Image source={DEFAULT_AVATAR} style={styles.avatarImg} />
-                )}
-              </View>
+                </>
+              ) : (
+                <>
+                  <AppText
+                    size={17}
+                    weight="bold"
+                    color={theme.text}
+                    numberOfLines={1}
+                  >
+                    {capitalize(
+                      profile?.firstName || profile?.lastName || userName,
+                    )}
+                  </AppText>
+                  <AppText
+                    size={12.5}
+                    color={theme.textSecondary}
+                    numberOfLines={1}
+                    style={{ marginTop: 2 }}
+                  >
+                    {profile?.email || userEmail || getInitials(userName)}
+                  </AppText>
+                </>
+              )}
+            </View>
 
-              <View style={{ marginLeft: 12, flex: 1 }}>
-                {loadingProfile && !profile ? (
-                  <>
-                    <Shimmer
-                      style={{
-                        width: "65%",
-                        height: 18,
-                        borderRadius: 4,
-                        marginBottom: 6,
-                      }}
-                    />
-                    <Shimmer
-                      style={{ width: "85%", height: 13, borderRadius: 4 }}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <AppText
-                      size={16}
-                      weight="bold"
-                      color="#FFFFFF"
-                      numberOfLines={1}
-                    >
-                      {capitalize(
-                        profile?.firstName || profile?.lastName || userName
-                      )}
-                    </AppText>
-                    <AppText
-                      size={12}
-                      color="rgba(255,255,255,0.55)"
-                      style={styles.monoText}
-                      numberOfLines={2}
-                    >
-                      {profile?.email || userEmail || getInitials(userName)}
-                    </AppText>
-                  </>
-                )}
-              </View>
+            <View style={styles.headerActions}>
+              <TouchableOpacity
+                style={[styles.iconBtn, { backgroundColor: theme.surface }]}
+                onPress={handleToggleTheme}
+                activeOpacity={0.75}
+                hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isDark ? "Switch to light mode" : "Switch to dark mode"
+                }
+              >
+                <Ionicons
+                  name={isDark ? "sunny-outline" : "moon-outline"}
+                  size={17}
+                  color={theme.text}
+                />
+              </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.closeBtn}
-                onPress={onClose}
-                activeOpacity={0.8}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={[styles.iconBtn, { backgroundColor: theme.surface }]}
+                onPress={handleClose}
+                activeOpacity={0.75}
+                hitSlop={{ top: 10, bottom: 10, left: 6, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Close menu"
               >
-                <Ionicons name="close" size={20} color="#fff" />
+                <Ionicons name="close" size={18} color={theme.text} />
               </TouchableOpacity>
             </View>
           </View>
+        </View>
 
-          {/* Perforated tear-edge */}
-          <View style={[styles.perforationRow, { backgroundColor: drawerBg }]}>
-            {Array.from({ length: 15 }).map((_, i) => (
-              <View
-                key={i}
-                style={[
-                  styles.perfHole,
-                  { backgroundColor: INK, marginTop: -6 },
-                ]}
-              />
-            ))}
-          </View>
-
-          {/* Menu Content */}
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
+        {/* Main Scrollable Content */}
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+        >
+          {/* Wallet / Pickars Coins Card */}
+          <TouchableOpacity
+            activeOpacity={0.82}
+            onPress={() => handleNavigate("/(sidebar)/wallet")}
+            style={[styles.coinsCard, { backgroundColor: theme.surface }]}
+            accessibilityRole="button"
+            accessibilityLabel={`Pickars Coins, ${coinText}. Open wallet`}
           >
-            <AppText
-              size={11}
-              weight="bold"
-              color={sectionLabelColor}
-              style={[styles.sectionLabel, styles.monoText]}
+            <View style={[styles.coinIcon, { backgroundColor: theme.primary }]}>
+              <Ionicons name="wallet-outline" size={18} color="#FFFFFF" />
+            </View>
+
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <AppText size={12} color={theme.textSecondary}>
+                Pickars Coins
+              </AppText>
+              <AppText
+                size={20}
+                weight="bold"
+                color={theme.text}
+                style={{ marginTop: 1 }}
+              >
+                {coinText}
+              </AppText>
+            </View>
+
+            <View
+              style={[styles.coinPill, { backgroundColor: theme.background }]}
             >
-              YOUR ROUTE
-            </AppText>
-
-            <View style={styles.routeGroup}>
-              <View
-                pointerEvents="none"
-                style={[styles.routeLine, { borderLeftColor: routeLineColor }]}
+              <AppText size={12} weight="medium" color={theme.text}>
+                Wallet
+              </AppText>
+              <Ionicons
+                name="chevron-forward"
+                size={13}
+                color={theme.textSecondary}
               />
+            </View>
+          </TouchableOpacity>
 
-              {MENU_ITEMS.map((item) => {
-                const isActive = pathname === item.route;
-                return (
+          {/* Section Label */}
+          <AppText
+            size={11}
+            weight="bold"
+            color={theme.muted}
+            style={styles.sectionLabel}
+          >
+            MENU
+          </AppText>
+
+          {/* Navigation List */}
+          <View style={styles.navList}>
+            {navItems.map((item, menuIndex) => {
+              const isActive = pathname === item.route;
+              return (
+                <FadeInUp key={item.key} index={menuIndex + 1} distance={6}>
                   <TouchableOpacity
-                    key={item.key}
-                    activeOpacity={0.88}
+                    activeOpacity={0.75}
                     style={[
-                      styles.menuCard,
+                      styles.navRow,
                       {
-                        backgroundColor: isActive ? ACCENT : cardBg,
-                        borderColor: isActive ? ACCENT : cardBorder,
+                        backgroundColor: isDark ? "transparent" : theme.surface,
                       },
                     ]}
                     onPress={() => handleNavigate(item.route)}
                   >
                     <View
                       style={[
-                        styles.menuIconWrap,
+                        styles.navIconWrap,
                         {
-                          backgroundColor: isActive
-                            ? "rgba(255,255,255,0.2)"
-                            : INK,
-                          transform: [{ rotate: isActive ? "0deg" : "-6deg" }],
+                          backgroundColor: isDark
+                            ? theme.surface
+                            : theme.background,
                         },
                       ]}
                     >
-                      <Ionicons name={item.icon} size={19} color="#fff" />
+                      <Ionicons
+                        name={item.icon}
+                        size={18}
+                        color={isActive ? theme.primary : theme.text}
+                      />
                     </View>
 
-                    <View style={{ marginLeft: 14, flex: 1 }}>
+                    <View style={styles.navTextWrap}>
                       <AppText
                         size={15}
-                        weight="bold"
-                        color={isActive ? "#FFFFFF" : theme.text}
+                        weight={isActive ? "bold" : "medium"}
+                        color={isActive ? theme.primary : theme.text}
                       >
                         {item.label}
                       </AppText>
-                      <AppText
-                        size={11.5}
-                        color={isActive ? "rgba(255,255,255,0.85)" : theme.gray}
-                      >
+                      <AppText size={12} color={theme.textSecondary}>
                         {item.description}
                       </AppText>
                     </View>
 
-                    {isActive && <View style={styles.activeDot} />}
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color={isActive ? theme.primary : theme.muted}
+                    />
                   </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <TouchableOpacity
-              style={[
-                styles.menuCard,
-                styles.logoutCard,
-                { backgroundColor: "transparent", borderColor: cardBorder },
-              ]}
-              onPress={openLogoutConfirm}
-              activeOpacity={0.85}
-            >
-              <View
-                style={[
-                  styles.menuIconWrap,
-                  {
-                    backgroundColor: "transparent",
-                    borderWidth: 1.5,
-                    borderColor: theme.gray,
-                  },
-                ]}
-              >
-                <Ionicons name="log-out-outline" size={19} color={theme.gray} />
-              </View>
-              <View style={{ marginLeft: 14, flex: 1 }}>
-                <AppText size={15} weight="bold" color={theme.text}>
-                  Logout
-                </AppText>
-                <AppText size={11.5} color={theme.gray}>
-                  Sign out of your account
-                </AppText>
-              </View>
-            </TouchableOpacity>
-          </ScrollView>
-
-          <View style={{ marginTop: 64 }}>
-            {/* <AnimatedRiderMap
-              width="100%"
-              height={Platform.OS === "ios" ? 45 : 45}
-              riderColor={ACCENT}
-              showGrid={true}
-              autoPlay={visible}
-            /> */}
+                </FadeInUp>
+              );
+            })}
           </View>
-        </Animated.View>
+        </ScrollView>
+
+        {/* Pinned Footer Logout */}
+        <View style={[styles.footer, { borderTopColor: theme.hairline }]}>
+          <TouchableOpacity
+            style={styles.logoutRow}
+            onPress={() => setShowLogoutModal(true)}
+            activeOpacity={0.75}
+          >
+            <View
+              style={[
+                styles.navIconWrap,
+                { backgroundColor: theme.primarySoft },
+              ]}
+            >
+              <Ionicons name="log-out-outline" size={18} color={theme.danger} />
+            </View>
+            <View style={styles.navTextWrap}>
+              <AppText size={15} weight="medium" color={theme.danger}>
+                Log out
+              </AppText>
+              <AppText size={12} color={theme.textSecondary}>
+                Sign out of your account
+              </AppText>
+            </View>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Logout Confirmation Modal */}
+      {/* Logout Confirmation Sheet */}
       <Modal
         visible={showLogoutModal}
         transparent
         animationType="none"
-        onRequestClose={closeLogoutModal}
+        onRequestClose={() => setShowLogoutModal(false)}
       >
-        <TouchableWithoutFeedback onPress={closeLogoutModal}>
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                backgroundColor: "rgba(0,0,0,0.65)",
-                opacity: logoutBackdropOpacity,
-              },
-            ]}
-          />
-        </TouchableWithoutFeedback>
+        <BlurBackdrop onPress={() => setShowLogoutModal(false)} />
 
-        <Animated.View
-          style={[
-            styles.bottomModalContainer,
-            { transform: [{ translateY: logoutSlideAnim }] },
-          ]}
-        >
+        <View style={styles.sheetWrap}>
           <View
             style={[
-              styles.bottomModal,
-              { backgroundColor: isDark ? "#1C1C1E" : "#FFFFFF" },
+              styles.sheet,
+              { backgroundColor: isDark ? theme.background : theme.surface },
             ]}
           >
-            <View style={styles.tearRow}>
-              {Array.from({ length: 10 }).map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.tearDash,
-                    {
-                      backgroundColor: isDark
-                        ? "rgba(255,255,255,0.22)"
-                        : "rgba(0,0,0,0.16)",
-                    },
-                  ]}
-                />
-              ))}
-            </View>
+            <View
+              style={[styles.sheetHandle, { backgroundColor: theme.border }]}
+            />
 
             <AppText
-              size={11}
-              weight="bold"
-              color={ACCENT}
-              style={[
-                styles.monoText,
-                { letterSpacing: 1.5, marginBottom: 10 },
-              ]}
-            >
-              END OF ROUTE
-            </AppText>
-
-            <AppText
-              size={20}
+              size={19}
               weight="bold"
               color={theme.text}
               style={{ marginBottom: 8 }}
             >
-              Logout?
+              Log out?
             </AppText>
 
             <AppText
-              size={15}
-              color={theme.gray}
-              style={{ textAlign: "center", marginBottom: 32, lineHeight: 22 }}
+              size={14.5}
+              color={theme.textSecondary}
+              style={{ textAlign: "center", marginBottom: 28, lineHeight: 21 }}
             >
-              Are you sure you want to sign out of your account?
+              Are you sure you want to sign out of your Pickars account?
             </AppText>
 
-            <View style={styles.modalButtons}>
+            <View style={styles.sheetButtons}>
               <TouchableOpacity
-                style={[
-                  styles.modalButton,
-                  styles.cancelButton,
-                  {
-                    borderColor: isDark
-                      ? "rgba(255,255,255,0.18)"
-                      : "rgba(0,0,0,0.14)",
-                  },
-                ]}
-                onPress={closeLogoutModal}
+                style={[styles.sheetBtn, { backgroundColor: theme.background }]}
+                onPress={() => setShowLogoutModal(false)}
+                activeOpacity={0.8}
               >
-                <AppText size={16} weight="medium" color={theme.text}>
+                <AppText size={15} weight="medium" color={theme.text}>
                   Cancel
                 </AppText>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.modalButton, styles.logoutButton]}
+                style={[styles.sheetBtn, { backgroundColor: theme.primary }]}
                 onPress={confirmLogout}
+                activeOpacity={0.8}
               >
-                <AppText size={16} weight="medium" color="#fff">
-                  Logout
+                <AppText size={15} weight="bold" color={theme.onPrimary}>
+                  Log out
                 </AppText>
               </TouchableOpacity>
             </View>
           </View>
-        </Animated.View>
+        </View>
       </Modal>
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  overlayRoot: {
+    zIndex: 50,
+    elevation: 50,
+  },
   drawer: {
     position: "absolute",
     left: 0,
     top: 0,
     bottom: 0,
     width: DRAWER_WIDTH,
-    overflow: "hidden",
   },
   header: {
-    backgroundColor: INK,
     paddingHorizontal: 20,
-    paddingBottom: 32,
+    paddingBottom: 20,
   },
   identityRow: {
     flexDirection: "row",
     alignItems: "center",
   },
-  avatarRing: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1.5,
-    borderColor: ACCENT,
-    padding: 2,
+  avatarWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     overflow: "hidden",
   },
   avatarImg: {
     width: "100%",
     height: "100%",
-    borderRadius: 18,
   },
-  closeBtn: {
+  identityText: {
+    flex: 1,
+    marginLeft: 12,
+    marginRight: 8,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  iconBtn: {
     width: 34,
     height: 34,
-    borderRadius: RADIUS.pill,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 17,
     justifyContent: "center",
     alignItems: "center",
-    marginLeft: 8,
-  },
-  perforationRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 8,
-    height: 14,
-    marginTop: 0,
-    backgroundColor: INK,
-  },
-  perfHole: {
-    width: 9,
-    height: 9,
-    borderRadius: 199,
-    backgroundColor: "#0B0B0D",
-  },
-  monoText: {
-    fontFamily: MONO,
-  },
-  sectionLabel: {
-    letterSpacing: 1.5,
-    marginBottom: 10,
-    paddingHorizontal: 4,
   },
   scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 48,
-    paddingBottom: 40,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 24,
   },
-  routeGroup: {
-    position: "relative",
-    marginBottom: 4,
-  },
-  routeLine: {
-    position: "absolute",
-    left: 32,
-    top: 22,
-    bottom: 30,
-    borderLeftWidth: 2,
-    borderStyle: "dashed",
-  },
-  menuCard: {
+  coinsCard: {
     flexDirection: "row",
     alignItems: "center",
-    padding: 14,
-    borderRadius: RADIUS.lg,
+    padding: 16,
+    borderRadius: 20,
+    marginBottom: 28,
+  },
+  coinIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  coinPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingLeft: 12,
+    paddingRight: 8,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  sectionLabel: {
+    letterSpacing: 1.2,
     marginBottom: 8,
-    borderWidth: 1,
+    paddingHorizontal: 12,
   },
-  logoutCard: {
-    marginTop: 14,
+  navList: {
+    gap: 4,
   },
-  menuIconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: RADIUS.md,
+  navRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+  },
+  navIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     justifyContent: "center",
     alignItems: "center",
   },
-  activeDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#FFFFFF",
+  navTextWrap: {
+    flex: 1,
+    marginLeft: 14,
   },
-
-  /* Bottom Modal Styles */
-  bottomModalContainer: {
+  footer: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === "ios" ? 36 : 24,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  logoutRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+  },
+  sheetWrap: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
     zIndex: 100,
   },
-  bottomModal: {
+  sheet: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 24,
-    paddingTop: 18,
-    paddingBottom: 48,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === "ios" ? 40 : 28,
     alignItems: "center",
   },
-  tearRow: {
-    flexDirection: "row",
-    justifyContent: "center",
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
     marginBottom: 22,
   },
-  tearDash: {
-    width: 5,
-    height: 3,
-    borderRadius: 1.5,
-    marginHorizontal: 2.5,
-  },
-  modalButtons: {
+  sheetButtons: {
     flexDirection: "row",
     gap: 12,
     width: "100%",
   },
-  modalButton: {
+  sheetBtn: {
     flex: 1,
-    height: 56,
-    borderRadius: 32,
+    height: 52,
+    borderRadius: 26,
     justifyContent: "center",
     alignItems: "center",
-  },
-  cancelButton: {
-    backgroundColor: "transparent",
-    borderWidth: 1.5,
-  },
-  logoutButton: {
-    backgroundColor: "#ff0000",
   },
 });

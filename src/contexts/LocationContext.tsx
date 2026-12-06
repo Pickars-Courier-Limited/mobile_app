@@ -1,3 +1,5 @@
+import { BlurBackdrop } from "@/components/modals/BlurBackdrop";
+import { themedSheet } from "@/theme/themedSheet";
 import React, {
   createContext,
   useState,
@@ -14,7 +16,7 @@ import {
   Platform,
 } from "react-native";
 import * as Location from "expo-location";
-import { GOOGLE_API_KEY } from "@/constants/keys";
+import { GOOGLE_API_KEY } from "@/config/keys";
 
 import { AppText } from "@/components/texts/AppText"; // Assuming you have this
 import { RoundedButton } from "@/components/buttons/RoundedButton"; // Optional, or use Pressable
@@ -144,6 +146,7 @@ export const LocationProvider: React.FC<LocationProviderProps> = ({
         onRequestClose={handleCancel}
       >
         <View style={styles.modalOverlay}>
+          <BlurBackdrop onPress={handleCancel} />
           <View style={styles.bottomModal}>
             <AppText weight="bold" size={20} style={styles.modalTitle}>
               Location Permission Required
@@ -180,10 +183,9 @@ export const useLocation = (): LocationContextProps => {
   return context;
 };
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.6)",
     justifyContent: "flex-end",
   },
   bottomModal: {

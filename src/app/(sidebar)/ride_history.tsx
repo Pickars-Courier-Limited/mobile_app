@@ -1,24 +1,32 @@
+import { FadeInUp } from "@/theme/animations";
+import { GlassBackButton } from "@/components/ui/GlassBackButton";
+import { showAlert } from "@/components/modals/AppAlert";
+import { TrackingCode, trackingCodeOf } from "@/components/ui/TrackingCode";
+import { themedSheet, tc, tbg, tbd } from "@/theme/themedSheet";
 // app/ride-history.tsx
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   StyleSheet,
   View,
   FlatList,
-  TouchableOpacity,
+  Pressable,
   RefreshControl,
   Animated,
   Platform,
+  TouchableOpacity,
 } from "react-native";
-import { useDispatch } from "react-redux";
+import { useAppDispatch } from "@/store/hooks";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import axios from "axios";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
-import { AppDispatch } from "@/api/store";
+import { BaseUrl } from "@/config/env";
 import {
   getRidesForCustomer,
   calculateTotalDistancePrice,
-} from "@/api/Rides/Rides";
+} from "@/store/slices/rides";
 
 /**
  * Same WAYBILL identity as choose_an_option: ink + one beacon-orange
@@ -27,21 +35,23 @@ import {
  * receipt metaphor (notches, dashed rules) — this pass corrects the accent
  * to match the rest of the app and finishes the paper motif properly.
  */
-const INK = "#17140F";
+const INK = "#111111";
 const ACCENT = "#FF0000"; // beacon-orange, matched to the rest of the app
-const ACCENT_DIM = "#FF000008";
+const ACCENT_DIM = "rgba(255,0,0,0.031)";
 const MONO = Platform.select({
   ios: "Courier",
   android: "monospace",
   default: "monospace",
 });
-const PAGE_BG = "#F4F4F4"; // warm kraft tone instead of flat grey
+const PAGE_BG = "#FFFFFF"; // warm kraft tone instead of flat grey
+
+const RIDES_CACHE_KEY = "@pickars_ride_history_cache";
 
 const STATUS_STYLES: Record<string, { bg: string; fg: string }> = {
   ongoing: { bg: ACCENT, fg: "#FFFFFF" }, // happening right now — the one solid fill
   arriving: { bg: ACCENT_DIM, fg: ACCENT },
   finished: { bg: "rgba(23,20,15,0.07)", fg: INK },
-  cancelled: { bg: "rgba(179,38,30,0.1)", fg: "#B3261E" },
+  cancelled: { bg: "rgba(255,0,0,0.1)", fg: "#FF0000" },
 };
 
 const FILTER_OPTIONS = [
@@ -76,7 +86,7 @@ const EMPTY_STATE_COPY: Record<FilterType, { icon: any; label: string }> = {
 export default function RideHistory() {
   const { theme } = useTheme();
   const router = useRouter();
-  const dispatch = useDispatch<AppDispatch>();
+  const dispatch = useAppDispatch();
 
   const [ridesByMonth, setRidesByMonth] = useState<Map<string, any[]>>(
     new Map()
@@ -84,6 +94,70 @@ export default function RideHistory() {
   const [filter, setFilter] = useState<FilterType>("all");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Mirrors the same dispatcher-active check used on the Pickars home
+  // screen — gates the "Send Again" rebook action here too, since rebooking
+  // shouldn't be possible while dispatch is inactive.
+  const [isDispatcherActive, setIsDispatcherActive] = useState<boolean>(false);
+
+  const fetchDispatcherStatus = useCallback(async () => {
+    const targetUrl = `${BaseUrl}/api/v1/notification/what-is-the-status`;
+    console.log(
+      "🔍 [Dispatcher Status] Attempting to fetch status from:",
+      targetUrl
+    );
+
+    try {
+      const res = await axios.get(targetUrl);
+      console.log("📥 [Dispatcher Status] Raw Axios response received:", res);
+      console.log("📦 [Dispatcher Status] Response data payload:", res?.data);
+
+      const isActive = res?.data?.active;
+      console.log(
+        "💡 [Dispatcher Status] Parsed active status value:",
+        isActive,
+        typeof isActive
+      );
+
+      if (typeof isActive === "boolean") {
+        setIsDispatcherActive(isActive);
+        console.log(
+          "✅ [Dispatcher Status] Successfully updated state `isDispatcherActive` to:",
+          isActive
+        );
+      } else {
+        console.warn(
+          "⚠️ [Dispatcher Status] Response 'active' field is not a boolean:",
+          isActive
+        );
+      }
+    } catch (error: any) {
+      console.error(
+        "❌ [Dispatcher Status] Failed to fetch dispatcher status error object:",
+        error
+      );
+      console.warn("⚠️ [Dispatcher Status] Error message:", error?.message);
+      if (error?.response) {
+        console.error(
+          "🌐 [Dispatcher Status] Server responded with error status:",
+          error.response.status
+        );
+        console.error(
+          "📄 [Dispatcher Status] Error response data:",
+          error.response.data
+        );
+      }
+      setIsDispatcherActive(false); // Default to inactive/disabled on error for safety
+      console.log(
+        "🔒 [Dispatcher Status] Defaulted `isDispatcherActive` to `false` for safety."
+      );
+    }
+  }, []);
+
+  // Dedicated effect for isDispatcherActive.
+  useEffect(() => {
+    fetchDispatcherStatus();
+  }, [fetchDispatcherStatus]);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const Shimmer = ({ style }: { style: any }) => {
@@ -109,7 +183,7 @@ export default function RideHistory() {
       outputRange: [0.3, 0.7],
     });
     return (
-      <Animated.View style={[style, { opacity, backgroundColor: "#E0E0E0" }]} />
+      <Animated.View style={[style, { opacity, backgroundColor: tbg("#E0E0E0") }]} />
     );
   };
 
@@ -123,6 +197,11 @@ export default function RideHistory() {
   };
 
   const processRides = (ridesArray: any[] = []) => {
+    console.log(
+      "🧾 [RideHistory] processRides called with",
+      ridesArray.length,
+      "rides"
+    );
     const map = new Map<string, any[]>();
 
     ridesArray.forEach((ride) => {
@@ -143,6 +222,7 @@ export default function RideHistory() {
       const processedRide = {
         id: ride._id,
         trackingId: ride.trackingId,
+        trackingCode: trackingCodeOf(ride),
         address: primaryAddress,
         price: ride.totalPrice || 0,
         date: ride.createdAt,
@@ -156,6 +236,7 @@ export default function RideHistory() {
     });
 
     setRidesByMonth(map);
+    console.log("✅ [RideHistory] ridesByMonth updated. Groups:", map.size);
 
     Animated.timing(fadeAnim, {
       toValue: 1,
@@ -164,35 +245,142 @@ export default function RideHistory() {
     }).start();
   };
 
-  const fetchRides = async (isRefresh = false) => {
+  // ---------- AsyncStorage helpers ----------
+  const saveRidesToCache = async (rides: any[]) => {
     try {
-      if (!isRefresh) setLoading(true);
+      const payload = JSON.stringify(rides);
+      await AsyncStorage.setItem(RIDES_CACHE_KEY, payload);
+      console.log(
+        "💾 [RideHistory] Saved",
+        rides.length,
+        "rides to AsyncStorage (key:",
+        RIDES_CACHE_KEY,
+        ")"
+      );
+    } catch (err) {
+      console.error(
+        "❌ [RideHistory] Failed to save rides to AsyncStorage:",
+        err
+      );
+    }
+  };
+
+  const loadRidesFromCache = async (): Promise<any[] | null> => {
+    try {
+      console.log("📂 [RideHistory] Reading rides from AsyncStorage...");
+      const raw = await AsyncStorage.getItem(RIDES_CACHE_KEY);
+      if (!raw) {
+        console.log("📭 [RideHistory] No cached rides found");
+        return null;
+      }
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        console.warn("⚠️ [RideHistory] Cached data is not an array, ignoring");
+        return null;
+      }
+      console.log(
+        "✅ [RideHistory] Loaded",
+        parsed.length,
+        "rides from AsyncStorage"
+      );
+      return parsed;
+    } catch (err) {
+      console.error(
+        "❌ [RideHistory] Failed to load rides from AsyncStorage:",
+        err
+      );
+      return null;
+    }
+  };
+
+  // ---------- Network fetch (silent update) ----------
+  const fetchRidesFromEndpoint = async (isRefresh = false) => {
+    try {
+      console.log(
+        "🌐 [RideHistory] Fetching rides from endpoint... isRefresh:",
+        isRefresh
+      );
       const response = await dispatch(getRidesForCustomer()).unwrap();
+      console.log("📥 [RideHistory] Endpoint raw response:", response);
+
       const ridesData = response?.rides || response || [];
+      console.log(
+        "📦 [RideHistory] Extracted ridesData length:",
+        Array.isArray(ridesData) ? ridesData.length : "not-array"
+      );
 
       const sortedRides = [...ridesData].sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
+      console.log(
+        "↕️ [RideHistory] Sorted rides (newest first). Count:",
+        sortedRides.length
+      );
 
+      // Always process + cache the fresh data
       processRides(sortedRides);
+      await saveRidesToCache(sortedRides);
+
+      console.log("✅ [RideHistory] Endpoint data applied + cached");
     } catch (error) {
-      console.error("Failed to fetch rides:", error);
+      console.error(
+        "❌ [RideHistory] Failed to fetch rides from endpoint:",
+        error
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
+      console.log(
+        "🏁 [RideHistory] fetchRidesFromEndpoint finished. loading=false, refreshing=false"
+      );
     }
   };
 
+  // ---------- Main load strategy ----------
+  // 1. Show cache immediately (if any)
+  // 2. Then silently refresh from endpoint
+  const loadRides = useCallback(async (isRefresh = false) => {
+    console.log("🚀 [RideHistory] loadRides started. isRefresh:", isRefresh);
+
+    if (isRefresh) {
+      setRefreshing(true);
+      // On pull-to-refresh we still show existing data while fetching
+      await fetchRidesFromEndpoint(true);
+      return;
+    }
+
+    // First visit / focus: try cache first
+    const cached = await loadRidesFromCache();
+    if (cached && cached.length > 0) {
+      console.log(
+        "⚡ [RideHistory] Displaying cached rides immediately (count:",
+        cached.length,
+        ")"
+      );
+      processRides(cached);
+      setLoading(false); // stop shimmer right away
+    } else {
+      console.log(
+        "⏳ [RideHistory] No usable cache — showing loading state until endpoint returns"
+      );
+      setLoading(true);
+    }
+
+    // Always go to the network afterwards (silent update)
+    await fetchRidesFromEndpoint(false);
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
-      fetchRides();
-    }, [])
+      console.log("👀 [RideHistory] Screen focused → loadRides()");
+      loadRides(false);
+    }, [loadRides])
   );
 
   const onRefresh = () => {
-    setRefreshing(true);
-    fetchRides(true);
+    console.log("🔄 [RideHistory] Pull-to-refresh triggered");
+    loadRides(true);
   };
 
   const handleRebook = async (ride: any) => {
@@ -226,6 +414,16 @@ export default function RideHistory() {
     }
   };
 
+  // Gate the rebook action behind dispatcher availability, same as the
+  // primary CTA on the home screen.
+  const handleRebookPress = (ride: any) => {
+    if (!isDispatcherActive) {
+      showAlert("Notice", "Dispatch services are currently inactive.");
+      return;
+    }
+    handleRebook(ride);
+  };
+
   const filteredGroups = Array.from(ridesByMonth.entries())
     .map(([month, rides]) => ({
       month,
@@ -238,7 +436,7 @@ export default function RideHistory() {
 
     return (
       <View key={item.id}>
-        <TouchableOpacity
+        <Pressable
           style={styles.rideRow}
           onPress={() => {
             if (item?.fullRide) {
@@ -254,7 +452,7 @@ export default function RideHistory() {
               <AppText
                 size={12.5}
                 weight="regular"
-                color="#00000075"
+                color={tc("#00000075")}
                 style={styles.monoText}
               >
                 {new Date(item.date).toLocaleDateString("en-NG", {
@@ -265,13 +463,13 @@ export default function RideHistory() {
               <View
                 style={[
                   styles.statusBadge,
-                  { backgroundColor: statusStyle.bg },
+                  { backgroundColor: tbg(statusStyle.bg) },
                 ]}
               >
                 <AppText
                   size={10.5}
                   weight="bold"
-                  color={statusStyle.fg}
+                  color={tc(statusStyle.fg)}
                   style={[styles.monoText, { letterSpacing: 0.5 }]}
                 >
                   {item.label.toUpperCase()}
@@ -282,7 +480,7 @@ export default function RideHistory() {
             <AppText
               size={16}
               weight="bold"
-              color={theme.text}
+              color={tc(theme.text)}
               numberOfLines={2}
               style={{ marginTop: 8, marginBottom: 4 }}
             >
@@ -291,31 +489,40 @@ export default function RideHistory() {
             <AppText
               size={14}
               weight="regular"
-              color={"#666"}
+              color={tc("#666")}
               style={styles.monoText}
             >
               {item.price > 0 ? `₦${item.price.toLocaleString()}` : "₦0"}
             </AppText>
+            <TrackingCode ride={item.fullRide} variant="compact" style={{ marginTop: 8 }} />
           </View>
 
           <View style={styles.rightSection}>
             <TouchableOpacity
-              style={styles.rebookButton}
-              onPress={() => handleRebook(item)}
+              style={[
+                styles.rebookButton,
+                !isDispatcherActive && styles.rebookButtonDisabled,
+              ]}
+              activeOpacity={isDispatcherActive ? 0.8 : 1}
+              onPress={() => handleRebookPress(item)}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Ionicons name="repeat" size={14} color={ACCENT} />
+              <Ionicons
+                name={isDispatcherActive ? "repeat" : "ban-outline"}
+                size={14}
+                color={tc("#fff")}
+              />
               <AppText
                 size={13}
                 weight="bold"
-                color={ACCENT}
+                color={tc("#fff")}
                 style={{ marginLeft: 4 }}
               >
-                Send Again
+                {isDispatcherActive ? "Send Again" : "Unavailable"}
               </AppText>
             </TouchableOpacity>
           </View>
-        </TouchableOpacity>
+        </Pressable>
         {!isLast && <View style={styles.dotSeparator} />}
       </View>
     );
@@ -325,26 +532,21 @@ export default function RideHistory() {
 
   return (
     <View
-      style={[styles.container, { backgroundColor: PAGE_BG, paddingTop: 10 }]}
+      style={[styles.container, { backgroundColor: theme.background, paddingTop: 10 }]}
     >
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backButton}
-        >
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
-        </TouchableOpacity>
+        <GlassBackButton style={styles.backButton} />
         <View>
           <AppText
             size={10.5}
             weight="bold"
-            color={ACCENT}
+            color={tc(ACCENT)}
             style={[styles.monoText, { letterSpacing: 1.5, marginBottom: 2 }]}
           >
             PICKARS
           </AppText>
-          <AppText size={17} weight="bold" color={theme.text}>
+          <AppText size={17} weight="bold" color={tc(theme.text)}>
             Your Rides History
           </AppText>
         </View>
@@ -365,14 +567,14 @@ export default function RideHistory() {
                 ? "All"
                 : option.charAt(0).toUpperCase() + option.slice(1);
             return (
-              <TouchableOpacity
+              <Pressable
                 style={[
                   styles.filterTab,
                   isActive
-                    ? { backgroundColor: INK, borderColor: INK }
+                    ? { backgroundColor: tbg(INK), borderColor: tbd(INK) }
                     : {
-                        backgroundColor: "#fff",
-                        borderColor: "rgba(23,20,15,0.14)",
+                        backgroundColor: tbg("#fff"),
+                        borderColor: tbd("rgba(23,20,15,0.14)"),
                       },
                 ]}
                 onPress={() => setFilter(option)}
@@ -381,12 +583,12 @@ export default function RideHistory() {
                 <AppText
                   size={14}
                   weight={isActive ? "bold" : "medium"}
-                  color={isActive ? "#FFF" : theme.text}
+                  color={tc(isActive ? "#FFF" : theme.text)}
                   style={isActive ? styles.monoText : undefined}
                 >
                   {label}
                 </AppText>
-              </TouchableOpacity>
+              </Pressable>
             );
           }}
         />
@@ -422,19 +624,19 @@ export default function RideHistory() {
       ) : filteredGroups.length === 0 ? (
         <View style={styles.center}>
           <View style={styles.emptyStampCircle}>
-            <Ionicons name={emptyCopy.icon} size={34} color={ACCENT} />
+            <Ionicons name={emptyCopy.icon} size={34} color={tc(ACCENT)} />
           </View>
           <AppText
             size={15}
             weight="bold"
-            color={INK}
+            color={tc(INK)}
             style={{ marginTop: 18 }}
           >
             {emptyCopy.label}
           </AppText>
           <AppText
             size={12.5}
-            color="#00000060"
+            color={tc("#00000060")}
             style={[styles.monoText, { marginTop: 6, letterSpacing: 0.5 }]}
           >
             TRY A DIFFERENT FILTER
@@ -449,16 +651,14 @@ export default function RideHistory() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              tintColor={ACCENT}
+              tintColor={tc(ACCENT)}
             />
           }
-          renderItem={({ item }) => {
+          renderItem={({ item, index }) => {
             const totalAmount = item.rides.reduce((acc, r) => acc + r.price, 0);
 
             return (
-              <Animated.View
-                style={[styles.receiptWrapper, { opacity: fadeAnim }]}
-              >
+              <FadeInUp index={index} style={styles.receiptWrapper}>
                 <View style={styles.receiptCard}>
                   {/* Ticket Notches */}
                   <View style={styles.ticketNotchLeft} />
@@ -470,13 +670,13 @@ export default function RideHistory() {
                       <AppText
                         size={13}
                         weight="bold"
-                        color="#00000075"
+                        color={tc("#00000075")}
                         style={[styles.monoText, { letterSpacing: 0.5 }]}
                       >
                         {item.month.toUpperCase()}
                       </AppText>
                     </View>
-                    <Ionicons name="receipt-outline" size={22} color={INK} />
+                    <Ionicons name="receipt-outline" size={22} color={tc(INK)} />
                   </View>
 
                   <View style={styles.dashedLine} />
@@ -496,7 +696,7 @@ export default function RideHistory() {
                       <AppText
                         size={12.5}
                         weight="bold"
-                        color="#00000075"
+                        color={tc("#00000075")}
                         style={[styles.monoText, { letterSpacing: 0.5 }]}
                       >
                         TOTAL RIDES
@@ -504,7 +704,7 @@ export default function RideHistory() {
                       <AppText
                         size={14}
                         weight="bold"
-                        color={theme.text}
+                        color={tc(theme.text)}
                         style={styles.monoText}
                       >
                         {item.rides.length}
@@ -514,7 +714,7 @@ export default function RideHistory() {
                       <AppText
                         size={12.5}
                         weight="bold"
-                        color="#00000075"
+                        color={tc("#00000075")}
                         style={[styles.monoText, { letterSpacing: 0.5 }]}
                       >
                         TOTAL AMOUNT
@@ -522,7 +722,7 @@ export default function RideHistory() {
                       <AppText
                         size={20}
                         weight="bold"
-                        color={ACCENT}
+                        color={tc(ACCENT)}
                         style={styles.monoText}
                       >
                         ₦{totalAmount.toLocaleString()}
@@ -530,7 +730,7 @@ export default function RideHistory() {
                     </View>
                   </View>
                 </View>
-              </Animated.View>
+              </FadeInUp>
             );
           }}
         />
@@ -539,7 +739,7 @@ export default function RideHistory() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   container: { flex: 1 },
   header: {
     flexDirection: "row",
@@ -674,10 +874,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 48,
-    backgroundColor: ACCENT_DIM,
+    backgroundColor: "#ff0000",
     borderWidth: 1.2,
     borderColor: ACCENT,
     borderStyle: "dashed",
+  },
+  rebookButtonDisabled: {
+    backgroundColor: "#999999",
+    borderColor: "#999999",
   },
   dotSeparator: {
     height: 1,

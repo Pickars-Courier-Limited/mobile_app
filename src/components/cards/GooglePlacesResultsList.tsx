@@ -1,6 +1,6 @@
+import { tc } from "@/theme/themedSheet";
 import React from "react";
 import { Pressable, View, Platform } from "react-native";
-import { MapPin, X } from "lucide-react-native";
 import { AppText } from "@/components/texts/AppText";
 import { useTheme } from "@/contexts/ThemeContext"; // ← Adjust path if needed
 
@@ -41,7 +41,7 @@ const GooglePlaceResultItem = ({
             marginRight: 14,
           }}
         >
-          <MapPin size={14} color={"#fff"} strokeWidth={2.5} />
+          <MapPin size={14} color={tc("#fff")} strokeWidth={2.5} />
         </View> */}
 
         {/* Text Content */}
@@ -52,7 +52,7 @@ const GooglePlaceResultItem = ({
               fontWeight: "600",
               color: theme.text,
               fontFamily:
-                Platform.OS === "android" ? "LufgaRegular" : "Lufga-Regular",
+                Platform.OS === "android" ? "Lufga-Regular" : "Lufga-Regular",
             }}
             numberOfLines={2}
           >
@@ -64,7 +64,7 @@ const GooglePlaceResultItem = ({
               color: theme.gray,
               marginTop: 3,
               fontFamily:
-                Platform.OS === "android" ? "LufgaRegular" : "Lufga-Regular",
+                Platform.OS === "android" ? "Lufga-Regular" : "Lufga-Regular",
             }}
             numberOfLines={1}
           >

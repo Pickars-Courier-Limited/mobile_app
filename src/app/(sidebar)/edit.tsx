@@ -1,4 +1,7 @@
+import { GlassBackButton } from "@/components/ui/GlassBackButton";
+import { tbd, tbg, tc, themedSheet } from "@/theme/themedSheet";
 import React, { useState, useEffect } from "react";
+import { KeyboardSafe } from "@/components/layout/KeyboardSafe";
 import {
   View,
   ScrollView,
@@ -12,15 +15,15 @@ import {
   Easing,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { useDispatch } from "react-redux";
+import { useAppDispatch } from "@/store/hooks";
 import { ChevronLeft } from "lucide-react-native";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
-import { updateUserProfile } from "@/api/User/userSlice";
+import { updateUserProfile } from "@/store/slices/user";
 import { BottomPrompt } from "@/components/modals/BottomPrompt";
 
-const INK = "#17140F";
-const ACCENT = "#ff0000";
+const INK = "#111111";
+const ACCENT = "#FF0000";
 const RADIUS = { lg: 16 };
 
 const STATUS_BAR_HEIGHT =
@@ -61,7 +64,7 @@ const Shimmer = ({
         {
           width,
           height,
-          backgroundColor: "#e0e0e0",
+          backgroundColor: tbg("#e0e0e0"),
           borderRadius,
           overflow: "hidden",
         },
@@ -70,14 +73,14 @@ const Shimmer = ({
     >
       <Animated.View
         style={{
-          ...StyleSheet.absoluteFillObject,
+          ...StyleSheet.absoluteFill,
           transform: [{ translateX }],
         }}
       >
         <View
           style={{
-            ...StyleSheet.absoluteFillObject,
-            backgroundColor: "rgba(255,255,255,0.6)",
+            ...StyleSheet.absoluteFill,
+            backgroundColor: tbg("rgba(255,255,255,0.6)"),
             transform: [{ skewX: "-20deg" }],
           }}
         />
@@ -118,7 +121,7 @@ const ShimmerDark = ({
         {
           width,
           height,
-          backgroundColor: "#2a2a2a",
+          backgroundColor: tbg("#2a2a2a"),
           borderRadius,
           overflow: "hidden",
         },
@@ -127,14 +130,14 @@ const ShimmerDark = ({
     >
       <Animated.View
         style={{
-          ...StyleSheet.absoluteFillObject,
+          ...StyleSheet.absoluteFill,
           transform: [{ translateX }],
         }}
       >
         <View
           style={{
-            ...StyleSheet.absoluteFillObject,
-            backgroundColor: "rgba(255,255,255,0.08)",
+            ...StyleSheet.absoluteFill,
+            backgroundColor: tbg("rgba(255,255,255,0.08)"),
             transform: [{ skewX: "-20deg" }],
           }}
         />
@@ -151,7 +154,7 @@ type FieldErrors = {
 export default function EditProfile() {
   const { theme, isDark } = useTheme();
   const router = useRouter();
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -193,8 +196,8 @@ export default function EditProfile() {
     }
   };
 
-  const inputBg = isDark ? "rgba(255,255,255,0.06)" : "#FFFFFF";
-  const inputBorder = isDark ? "rgba(255,255,255,0.1)" : "rgba(20,19,15,0.1)";
+  const inputBg = isDark ? "#121212" : "#F4F4F4";
+  const inputBorder = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.07)";
   const labelColor = isDark ? "rgba(255,255,255,0.5)" : "rgba(0,0,0,0.45)";
   const ShimmerComp = isDark ? ShimmerDark : Shimmer;
 
@@ -202,7 +205,7 @@ export default function EditProfile() {
     <View
       style={[
         styles.container,
-        { backgroundColor: isDark ? "#0B0B0D" : "#F8F8FA" },
+        { backgroundColor: tbg(isDark ? "#121212" : "#F4F4F4", "#F4F4F4")},
       ]}
     >
       <StatusBar
@@ -212,21 +215,14 @@ export default function EditProfile() {
       />
 
       <View style={[styles.header, { paddingTop: STATUS_BAR_HEIGHT + 14 }]}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <ChevronLeft size={22} color="#fff" />
-        </TouchableOpacity>
-        <AppText size={18} weight="bold" color="#fff">
+        <GlassBackButton style={styles.backBtn} color="#FFFFFF" />
+        <AppText size={18} weight="bold" color={tc("#fff")}>
           Edit Profile
         </AppText>
         <View style={{ width: 34 }} />
       </View>
 
+      <KeyboardSafe>
       <ScrollView
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
@@ -235,7 +231,7 @@ export default function EditProfile() {
           <AppText
             size={12}
             weight="bold"
-            color={labelColor}
+            color={tc(labelColor)}
             style={styles.fieldLabel}
           >
             FIRST NAME
@@ -250,20 +246,20 @@ export default function EditProfile() {
               }}
               placeholder="Enter your first name"
               placeholderTextColor={theme.gray}
-              style={[
+              style={[[{ fontFamily: "Lufga-Regular" }, [
                 styles.input,
                 {
-                  backgroundColor: inputBg,
-                  borderColor: errors.firstName ? ACCENT : inputBorder,
+                  backgroundColor: tbg(inputBg, "inputBg"),
+                  borderColor: tbd(errors.firstName ? ACCENT : inputBorder),
                   color: theme.text,
                 },
-              ]}
+              ]], { letterSpacing: 0 }]}
             />
           ) : (
             <ShimmerComp width="100%" height={52} borderRadius={RADIUS.lg} />
           )}
           {!!errors.firstName && (
-            <AppText size={12} color={ACCENT} style={{ marginTop: 6 }}>
+            <AppText size={12} color={tc(ACCENT)} style={{ marginTop: 6 }}>
               {errors.firstName}
             </AppText>
           )}
@@ -273,7 +269,7 @@ export default function EditProfile() {
           <AppText
             size={12}
             weight="bold"
-            color={labelColor}
+            color={tc(labelColor)}
             style={styles.fieldLabel}
           >
             LAST NAME
@@ -288,20 +284,20 @@ export default function EditProfile() {
               }}
               placeholder="Enter your last name"
               placeholderTextColor={theme.gray}
-              style={[
+              style={[[{ fontFamily: "Lufga-Regular" }, [
                 styles.input,
                 {
-                  backgroundColor: inputBg,
-                  borderColor: errors.lastName ? ACCENT : inputBorder,
+                  backgroundColor: tbg(inputBg, "inputBg"),
+                  borderColor: tbd(errors.lastName ? ACCENT : inputBorder),
                   color: theme.text,
                 },
-              ]}
+              ]], { letterSpacing: 0 }]}
             />
           ) : (
             <ShimmerComp width="100%" height={52} borderRadius={RADIUS.lg} />
           )}
           {!!errors.lastName && (
-            <AppText size={12} color={ACCENT} style={{ marginTop: 6 }}>
+            <AppText size={12} color={tc(ACCENT)} style={{ marginTop: 6 }}>
               {errors.lastName}
             </AppText>
           )}
@@ -316,14 +312,15 @@ export default function EditProfile() {
           accessibilityLabel="Save changes"
         >
           {loading ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color={tc("#fff")} />
           ) : (
-            <AppText size={16} weight="bold" color="#fff">
+            <AppText size={16} weight="bold" color={tc("#fff")}>
               Save Changes
             </AppText>
           )}
         </TouchableOpacity>
       </ScrollView>
+      </KeyboardSafe>
 
       {/* Success Modal */}
       <BottomPrompt
@@ -359,7 +356,7 @@ export default function EditProfile() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   container: { flex: 1 },
   header: {
     backgroundColor: INK,

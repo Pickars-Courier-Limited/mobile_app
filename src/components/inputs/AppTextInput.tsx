@@ -1,3 +1,4 @@
+import { tbd, tbg, tc, themedSheet } from "@/theme/themedSheet";
 import React from "react";
 import {
   TextInput,
@@ -21,7 +22,7 @@ const fontMap = Platform.select({
     regular: "Lufga-Regular",
   },
   android: {
-    regular: "LufgaRegular",
+    regular: "Lufga-Regular",
   },
   default: {
     regular: "Lufga-Regular",
@@ -38,41 +39,42 @@ export const AppTextInput: React.FC<AppTextInputProps> = ({
 }) => {
   const { theme, isDark } = useTheme();
   const colors = {
-    bg: isDark ? "#1B1B1F" : "#F5F5F7",
-    border: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)",
+    bg: isDark ? "#000000" : "#FFFFFF",
+    border: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.07)",
     text: isDark ? "#FFFFFF" : "#111111",
-    muted: isDark ? "#8B8B93" : "#666666",
-    error: "#FF3B30",
+    muted: isDark ? "#8E8E93" : "#666666",
+    error: isDark ? "#FC0404" : "#FF0000",
   };
 
   return (
     <View style={[styles.container, containerStyle]}>
       {label && (
-        <AppText size={14} weight="medium" color={colors.textPrimary}>
+        <AppText size={14} weight="medium" color={tc(colors.text)}>
           {label}
         </AppText>
       )}
 
       <TextInput
-        style={[
+        style={[[{ fontFamily: "Lufga-Regular" }, [
           styles.input,
           {
-            backgroundColor: "transparent˝",
-            borderColor: error ? colors.error : colors.border,
-            color: colors.text,
+            backgroundColor: tbg("transparent"),
+            borderColor: tbd(error ? colors.error : colors.border),
+            color: tc(colors.text, "text"),
             fontFamily: fontMap.regular,
             marginTop: 8,
             borderRadius: 300,
           },
           inputStyle,
-        ]}
+        ]], { letterSpacing: 0 }]}
         placeholder={placeholder}
-        placeholderTextColor={colors.muted + 75}
+        placeholderTextColor={tc(colors.muted + 75)}
+        keyboardAppearance={isDark ? "dark" : "light"}
         {...rest}
       />
 
       {error && (
-        <AppText size={12} color={colors.error} style={styles.errorText}>
+        <AppText size={12} color={tc(colors.error)} style={styles.errorText}>
           {error}
         </AppText>
       )}
@@ -80,7 +82,7 @@ export const AppTextInput: React.FC<AppTextInputProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   container: {
     marginBottom: 16,
   },

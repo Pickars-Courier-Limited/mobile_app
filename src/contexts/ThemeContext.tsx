@@ -1,62 +1,104 @@
-import React, { createContext, useContext, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
+import { Appearance, useColorScheme } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SystemUI from "expo-system-ui";
+import { lightTheme, darkTheme, type AppTheme } from "@/theme/palette";
+import { setActiveDark } from "@/theme/themedSheet";
 
-const Colors = {
-  primary: "#FF0000",
-  white: "#FFFFFF",
-  black: "#000",
-  gray: "#666666",
-  lightGray: "#D3D3D3",
-  inputLight: "#F0F0F0",
-  inputDark: "#1C1C1E",
-  newBg: "#FFF4F4",
-};
-
-const lightTheme = {
-  background: Colors.white,
-  text: Colors.black,
-  primary: Colors.primary,
-  gray: Colors.gray,
-  lightGray: Colors.lightGray,
-  inputBackground: Colors.inputLight,
-  inputPlaceholder: Colors.gray,
-  newBg: '#f4f4f4',
-};
-
-const darkTheme = {
-  background: Colors.black,
-  text: Colors.white,
-  primary: Colors.primary,
-  gray: Colors.gray,
-  lightGray: Colors.lightGray,
-  inputBackground: Colors.inputDark,
-  inputPlaceholder: Colors.lightGray,
-  newBg: '#020202',
-};
+export type ThemeMode = "system" | "light" | "dark";
+const STORAGE_KEY = "pickars.themeMode";
 
 interface ThemeContextType {
-  theme: typeof lightTheme;
+  theme: AppTheme;
   isDark: boolean;
+  /** What the user picked in Settings. */
+  mode: ThemeMode;
+  setMode: (m: ThemeMode) => void;
+  /** Kept for older callers: flips between light and dark. */
   toggleTheme: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextType>({
   theme: lightTheme,
   isDark: false,
+  mode: "system",
+  setMode: () => {},
   toggleTheme: () => {},
 });
 
-export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
-  // Explicitly setting the default state to false ensures light mode on mount
-  const [isDark, setIsDark] = useState<boolean>(false);
+// Capture the true OS scheme once at startup before Appearance.setColorScheme overrides it
+const INITIAL_OS_SCHEME =
+  Appearance.getColorScheme() === "dark" ? "dark" : "light";
 
-  const toggleTheme = () => setIsDark((prev) => !prev);
-  
-  // Logic to switch theme object based on state
+export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
+  const [mode, setModeState] = useState<ThemeMode>("system");
+  const [ready, setReady] = useState(false);
+  const live = useColorScheme();
+
+  useEffect(() => {
+    AsyncStorage.getItem(STORAGE_KEY)
+      .then((v) => {
+        if (v === "light" || v === "dark" || v === "system") {
+          setModeState(v);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => setReady(true));
+  }, []);
+
+  const isDark =
+    mode === "system"
+      ? (live ?? INITIAL_OS_SCHEME) === "dark"
+      : mode === "dark";
+
+  // Update synchronously before paint so themedSheet reads the latest variant
+  setActiveDark(isDark);
+  useLayoutEffect(() => {
+    setActiveDark(isDark);
+  }, [isDark]);
+
   const theme = isDark ? darkTheme : lightTheme;
 
+  useEffect(() => {
+    try {
+      // RN 0.72+ uses null/undefined to reset to system; older versions used "unspecified"
+      (Appearance as any).setColorScheme?.(mode === "system" ? null : mode);
+    } catch {
+      /* ignore on unsupported RN versions */
+    }
+    SystemUI.setBackgroundColorAsync(theme.background).catch(() => undefined);
+  }, [mode, theme.background]);
+
+  const setMode = useCallback((m: ThemeMode) => {
+    setModeState(m);
+    AsyncStorage.setItem(STORAGE_KEY, m).catch(() => undefined);
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setMode(isDark ? "light" : "dark");
+  }, [isDark, setMode]);
+
+  const value = useMemo(
+    () => ({ theme, isDark, mode, setMode, toggleTheme }),
+    [theme, isDark, mode, setMode, toggleTheme],
+  );
+
+  if (!ready) return null;
+
   return (
-    <ThemeContext.Provider value={{ theme, isDark, toggleTheme }}>
-      {children}
+    <ThemeContext.Provider value={value}>
+      {/* Keying by isDark forces screens using static themedSheet styles to re-evaluate immediately */}
+      <React.Fragment key={isDark ? "dark" : "light"}>
+        {children}
+      </React.Fragment>
     </ThemeContext.Provider>
   );
 };

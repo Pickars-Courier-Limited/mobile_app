@@ -1,3 +1,7 @@
+import { GlassBackButton } from "@/components/ui/GlassBackButton";
+import { TrackingCode, trackingCodeOf } from "@/components/ui/TrackingCode";
+import { useTheme } from "@/contexts/ThemeContext";
+import { themedSheet, tc, tbg, tbd } from "@/theme/themedSheet";
 import React, { useRef, useState } from "react";
 import {
   View,
@@ -5,6 +9,7 @@ import {
   ScrollView,
   Image,
   TouchableOpacity,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -13,7 +18,36 @@ import { Ionicons } from "@expo/vector-icons";
 import ViewShot from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
 
+const INK = "#111111";
+const ACCENT = "#FF0000";
+const PAGE_BG = "#FFFFFF";
+const MONO = Platform.select({
+  ios: "Courier",
+  android: "monospace",
+  default: "monospace",
+});
+
+const TOOTH = 12;
+
+// Torn-paper edge — a row of little triangles colored to match the page,
+// so the card silhouette reads as ripped off a roll rather than a rounded
+// card. Used at the very top of the ticket (the bottom already had its own
+// scallop row, kept as-is).
+const TornEdge = ({ flip }: { flip?: boolean }) => {
+  const teeth = new Array(18).fill(0);
+  return (
+    <View
+      style={[styles.tornRow, flip && { transform: [{ rotate: "180deg" }] }]}
+    >
+      {teeth.map((_, i) => (
+        <View key={i} style={styles.tornTooth} />
+      ))}
+    </View>
+  );
+};
+
 const ReceiptScreen = () => {
+  useTheme(); // re-render when the theme changes
   const router = useRouter();
   const { rideData } = useLocalSearchParams();
   const viewShotRef = useRef<ViewShot>(null);
@@ -53,9 +87,14 @@ const ReceiptScreen = () => {
   const capitalize = (str: string) =>
     str ? str.charAt(0).toUpperCase() + str.slice(1).toLowerCase() : "";
 
-  const amount = Number(totalPrice || paid?.details?.amount || 0);
+  const breakdown = paid?.breakdown;
+  const amount = breakdown
+    ? Number(breakdown.fare || totalPrice || 0) - Number(breakdown.voucherDiscount || 0)
+    : Number(totalPrice || paid?.details?.amount || 0);
+  const ngnStr = (n: number) => "\u20A6" + Number(n || 0).toLocaleString("en-NG");
   const cardLast4 = paid?.details?.last4 || paid?.details?.cardLast4;
   const dateSource = paid?.timestamp || createdAt;
+  const isPaid = Boolean(paid) || amount > 0;
 
   const handleShare = async () => {
     if (!viewShotRef.current?.capture || isSharing) return;
@@ -81,21 +120,21 @@ const ReceiptScreen = () => {
     <View style={styles.container}>
       <SafeAreaView edges={["top"]} style={styles.safeHeader}>
         <View style={styles.headerContent}>
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={styles.iconButton}
+          <GlassBackButton style={styles.iconButton} />
+          <AppText
+            size={10}
+            weight="bold"
+            color={tc(ACCENT)}
+            style={[styles.monoText, { letterSpacing: 2 }]}
           >
-            <Ionicons name="arrow-back" size={22} color="#17140F" />
-          </TouchableOpacity>
-          <AppText size={17} weight="bold" color="#17140F">
-            Receipt
+            RECEIPT
           </AppText>
           <TouchableOpacity
             onPress={handleShare}
             style={styles.iconButton}
             disabled={isSharing}
           >
-            <Ionicons name="share-outline" size={22} color="#17140F" />
+            <Ionicons name="share-outline" size={22} color={tc(INK)} />
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -109,6 +148,8 @@ const ReceiptScreen = () => {
           options={{ format: "png", quality: 1, result: "tmpfile" }}
         >
           <View style={styles.ticketWrapper}>
+            <TornEdge />
+
             <View style={styles.card}>
               {/* Header */}
               <View style={styles.cardHeader}>
@@ -120,19 +161,35 @@ const ReceiptScreen = () => {
                 <AppText
                   size={20}
                   weight="bold"
-                  color="#17140F"
+                  color={tc(INK)}
                   style={{ marginTop: 16 }}
                 >
                   Thank you
                 </AppText>
                 <AppText
-                  size={14}
-                  color="#8E8E93"
-                  style={{ marginTop: 4, textAlign: "center" }}
+                  size={13}
+                  color={tc("#8E8E93")}
+                  style={[
+                    styles.monoText,
+                    { marginTop: 4, textAlign: "center", letterSpacing: 0.5 },
+                  ]}
                 >
-                  Your ride payment has been received
+                  ORDER RECEIVED {"\u2022"} {formatDate(dateSource)}
                 </AppText>
               </View>
+
+              {isPaid && (
+                <View style={styles.paidStamp} pointerEvents="none">
+                  <AppText
+                    size={13}
+                    weight="bold"
+                    color={tc(ACCENT)}
+                    style={[styles.monoText, { letterSpacing: 3 }]}
+                  >
+                    PAID
+                  </AppText>
+                </View>
+              )}
 
               {/* Notch + dashed line */}
               <View style={styles.notchRow}>
@@ -143,49 +200,73 @@ const ReceiptScreen = () => {
 
               {/* Details */}
               <View style={styles.cardBody}>
-                <View style={styles.rowBetween}>
-                  <View>
-                    <AppText size={12} color="#8E8E93" style={styles.label}>
-                      TRACKING ID
-                    </AppText>
-                    <AppText size={15} weight="semibold" color="#17140F">
-                      {trackingId || "N/A"}
-                    </AppText>
-                  </View>
-                  <View style={{ alignItems: "flex-end" }}>
-                    <AppText size={12} color="#8E8E93" style={styles.label}>
-                      AMOUNT
-                    </AppText>
-                    <AppText size={15} weight="semibold" color="#17140F">
-                      {"\u20A6"}
-                      {amount.toLocaleString("en-NG")}
-                    </AppText>
-                  </View>
+                <View style={styles.ledgerRow}>
+                  <AppText size={12.5} color={tc("#8E8E93")} style={styles.monoText}>
+                    TRACKING CODE
+                  </AppText>
+                  <View style={styles.dotLeader} />
+                  <TrackingCode ride={ride} variant="compact" label={null} />
                 </View>
 
-                <View>
-                  <AppText size={12} color="#8E8E93" style={styles.label}>
-                    DATE & TIME
+                <View style={styles.ledgerRow}>
+                  <AppText size={12.5} color={tc("#8E8E93")} style={styles.monoText}>
+                    DATE
                   </AppText>
-                  <AppText size={15} weight="semibold" color="#17140F">
-                    {formatDate(dateSource)} {"\u2022"} {formatTime(dateSource)}
+                  <View style={styles.dotLeader} />
+                  <AppText
+                    size={13}
+                    weight="bold"
+                    color={tc(INK)}
+                    style={styles.monoText}
+                  >
+                    {formatDate(dateSource)}
+                  </AppText>
+                </View>
+
+                <View style={styles.ledgerRow}>
+                  <AppText size={12.5} color={tc("#8E8E93")} style={styles.monoText}>
+                    TIME
+                  </AppText>
+                  <View style={styles.dotLeader} />
+                  <AppText
+                    size={13}
+                    weight="bold"
+                    color={tc(INK)}
+                    style={styles.monoText}
+                  >
+                    {formatTime(dateSource)}
+                  </AppText>
+                </View>
+
+                <View style={styles.ledgerRow}>
+                  <AppText size={12.5} color={tc("#8E8E93")} style={styles.monoText}>
+                    STATUS
+                  </AppText>
+                  <View style={styles.dotLeader} />
+                  <AppText
+                    size={13}
+                    weight="bold"
+                    color={tc(isPaid ? ACCENT : INK)}
+                    style={styles.monoText}
+                  >
+                    {isPaid ? "PAID" : "PENDING"}
                   </AppText>
                 </View>
 
                 {customer ? (
                   <View style={styles.paymentBox}>
                     <View style={styles.cardIconWrap}>
-                      <Ionicons name="person" size={18} color="#636366" />
+                      <Ionicons name="person" size={18} color={tc("#636366")} />
                     </View>
                     <View>
-                      <AppText size={14} weight="semibold" color="#17140F">
+                      <AppText size={14} weight="semibold" color={tc(INK)}>
                         {capitalize(customer?.firstName)}{" "}
                         {capitalize(customer?.lastName)}
                       </AppText>
                       <AppText
                         size={13}
-                        color="#8E8E93"
-                        style={{ marginTop: 2 }}
+                        color={tc("#8E8E93")}
+                        style={[styles.monoText, { marginTop: 2 }]}
                       >
                         {customer?.phoneNumber || "N/A"}
                       </AppText>
@@ -196,16 +277,16 @@ const ReceiptScreen = () => {
                 {cardLast4 ? (
                   <View style={styles.paymentBox}>
                     <View style={styles.cardIconWrap}>
-                      <Ionicons name="card" size={18} color="#636366" />
+                      <Ionicons name="card" size={18} color={tc("#636366")} />
                     </View>
                     <View>
-                      <AppText size={14} weight="semibold" color="#17140F">
+                      <AppText size={14} weight="semibold" color={tc(INK)}>
                         Card Payment
                       </AppText>
                       <AppText
                         size={13}
-                        color="#8E8E93"
-                        style={{ marginTop: 2 }}
+                        color={tc("#8E8E93")}
+                        style={[styles.monoText, { marginTop: 2 }]}
                       >
                         {"\u2022\u2022\u2022\u2022"} {cardLast4}
                       </AppText>
@@ -214,24 +295,73 @@ const ReceiptScreen = () => {
                 ) : null}
 
                 <View style={styles.routeBlock}>
-                  <AppText size={12} color="#8E8E93" style={styles.label}>
+                  <AppText
+                    size={12}
+                    color={tc("#8E8E93")}
+                    style={[styles.monoText, styles.label]}
+                  >
                     ROUTE
                   </AppText>
                   <View style={styles.routeRow}>
-                    <Ionicons name="ellipse" size={8} color="#17140F" />
-                    <AppText size={14} color="#17140F" style={styles.routeText}>
+                    <Ionicons name="ellipse" size={8} color={tc(INK)} />
+                    <AppText size={14} color={tc(INK)} style={styles.routeText}>
                       {pickup?.pickupAddress || "N/A"}
                     </AppText>
                   </View>
                   <View style={styles.routeConnector} />
                   <View style={styles.routeRow}>
-                    <Ionicons name="square" size={8} color="#17140F" />
-                    <AppText size={14} color="#17140F" style={styles.routeText}>
+                    <Ionicons name="square" size={8} color={tc(INK)} />
+                    <AppText size={14} color={tc(INK)} style={styles.routeText}>
                       {deliveryDropoff?.[0]?.dropoffAddress ||
                         deliveryDropoff?.[0]?.deliveryAddress}
                     </AppText>
                   </View>
                 </View>
+              </View>
+
+              {/* Double rule before the total, receipt-style */}
+              <View style={styles.doubleRuleWrap}>
+                <View style={styles.doubleRule} />
+                <View style={[styles.doubleRule, { marginTop: 3 }]} />
+              </View>
+
+              {!!breakdown &&
+                [
+                  ["FARE", ngnStr(breakdown.fare)],
+                  breakdown.voucherDiscount > 0 ? [`VOUCHER ${breakdown.voucherCode || ""}`.trim(), "-" + ngnStr(breakdown.voucherDiscount)] : null,
+                  breakdown.walletApplied > 0 ? ["PICKARS COINS", ngnStr(breakdown.walletApplied)] : null,
+                  breakdown.paystackAmount > 0 ? [String(paid?.paymentMethod || "CARD").replace(/_/g, " ").toUpperCase(), ngnStr(breakdown.paystackAmount)] : null,
+                ]
+                  .filter(Boolean)
+                  .map((row: any) => (
+                    <View key={row[0]} style={[styles.totalRow, { paddingVertical: 4 }]}>
+                      <AppText size={11.5} color={tc("#8E8E93")} style={[styles.monoText, { letterSpacing: 1.2 }]}>
+                        {row[0]}
+                      </AppText>
+                      <AppText size={13} color={tc(INK)} style={styles.monoText}>
+                        {row[1]}
+                      </AppText>
+                    </View>
+                  ))}
+
+              <View style={styles.totalRow}>
+                <AppText
+                  size={13}
+                  weight="bold"
+                  color={tc(INK)}
+                  style={[styles.monoText, { letterSpacing: 1.5 }]}
+                >
+                  TOTAL PAID
+                </AppText>
+                <AppText
+                  size={22}
+                  weight="bold"
+                  color={tc(ACCENT)}
+                  style={styles.monoText}
+                >
+                  {"\u20A6"}
+                  {amount.toLocaleString("en-NG")}
+                </AppText>
               </View>
 
               {/* Dashed divider before barcode */}
@@ -255,14 +385,23 @@ const ReceiptScreen = () => {
                 </View>
                 <AppText
                   size={12}
-                  color="#8E8E93"
-                  style={{
-                    textAlign: "center",
-                    marginTop: 8,
-                    letterSpacing: 3,
-                  }}
+                  color={tc("#8E8E93")}
+                  style={[
+                    styles.monoText,
+                    { textAlign: "center", marginTop: 8, letterSpacing: 3 },
+                  ]}
                 >
-                  {trackingId || "N/A"}
+                  {trackingCodeOf(ride) || trackingId || "N/A"}
+                </AppText>
+                <AppText
+                  size={10}
+                  color={tc("#C7C7CC")}
+                  style={[
+                    styles.monoText,
+                    { textAlign: "center", marginTop: 10, letterSpacing: 1.5 },
+                  ]}
+                >
+                  {"* * *"} THANK YOU FOR RIDING WITH US {"* * *"}
                 </AppText>
               </View>
             </View>
@@ -276,17 +415,21 @@ const ReceiptScreen = () => {
           </View>
         </ViewShot>
 
-        <AppText size={12} color="#AEAEB2" style={styles.footerText}>
-          This is a computer-generated receipt. No signature required.
+        <AppText
+          size={12}
+          color={tc("#AEAEB2")}
+          style={[styles.monoText, styles.footerText]}
+        >
+          THIS IS A COMPUTER-GENERATED RECEIPT{"\n"}NO SIGNATURE REQUIRED
         </AppText>
       </ScrollView>
     </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F4F4F4" },
-  safeHeader: { backgroundColor: "#F4F4F4" },
+const styles = themedSheet({
+  container: { flex: 1, backgroundColor: PAGE_BG },
+  safeHeader: { backgroundColor: PAGE_BG },
   headerContent: {
     flexDirection: "row",
     alignItems: "center",
@@ -297,24 +440,54 @@ const styles = StyleSheet.create({
   },
   iconButton: { padding: 6 },
 
+  monoText: { fontFamily: MONO },
+
   scrollView: { padding: 20, paddingBottom: 100 },
 
-  ticketWrapper: { alignItems: "center", backgroundColor: "#F4F4F4" },
+  ticketWrapper: { alignItems: "center", backgroundColor: PAGE_BG },
+
+  /* Torn top edge */
+  tornRow: {
+    flexDirection: "row",
+    width: "100%",
+    height: TOOTH,
+    overflow: "hidden",
+    marginBottom: -1,
+  },
+  tornTooth: {
+    flex: 1,
+    aspectRatio: 1,
+    backgroundColor: "#FFFFFF",
+    transform: [{ rotate: "45deg" }],
+    marginLeft: -TOOTH / 2,
+    marginTop: TOOTH / 2,
+
+  },
 
   card: {
     width: "100%",
     backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    paddingTop: 32,
+    borderRadius: 4,
+    paddingTop: 28,
     paddingBottom: 24,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
+
   },
 
   cardHeader: { alignItems: "center", paddingHorizontal: 24 },
   logo: { width: 48, height: 48 },
+
+  paidStamp: {
+    position: "absolute",
+    top: 18,
+    right: 20,
+    borderWidth: 2,
+    borderColor: ACCENT,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    transform: [{ rotate: "-10deg" }],
+    opacity: 0.85,
+  },
 
   notchRow: {
     width: "100%",
@@ -326,7 +499,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: "#F4F4F4",
+    backgroundColor: PAGE_BG,
   },
   notchLeft: { marginLeft: -12 },
   notchRight: { marginRight: -12 },
@@ -342,10 +515,18 @@ const styles = StyleSheet.create({
 
   label: { marginBottom: 4, letterSpacing: 0.6 },
 
-  rowBetween: {
+  ledgerRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 20,
+    alignItems: "flex-end",
+    marginBottom: 10,
+  },
+  dotLeader: {
+    flex: 1,
+    marginHorizontal: 6,
+    borderBottomWidth: 1,
+    borderStyle: "dotted",
+    borderColor: "#D1D1D6",
+    marginBottom: 3,
   },
 
   paymentBox: {
@@ -354,7 +535,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#F7F7F8",
     borderRadius: 14,
     padding: 12,
-    marginTop: 16,
+    marginTop: 10,
   },
   cardIconWrap: {
     width: 36,
@@ -376,12 +557,26 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
 
+  doubleRuleWrap: { marginTop: 24, marginHorizontal: 24 },
+  doubleRule: {
+    height: 1,
+    backgroundColor: INK,
+  },
+
+  totalRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 24,
+    marginTop: 14,
+  },
+
   dashedDividerFull: {
     height: 1,
     borderWidth: 1,
     borderColor: "#E5E5EA",
     borderStyle: "dashed",
-    marginTop: 28,
+    marginTop: 24,
     marginHorizontal: 24,
   },
 
@@ -392,7 +587,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     gap: 2,
   },
-  barcodeLine: { backgroundColor: "#17140F" },
+  barcodeLine: { backgroundColor: INK },
 
   scallopRow: {
     flexDirection: "row",
@@ -405,10 +600,15 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: "#F4F4F4",
+    backgroundColor: PAGE_BG,
   },
 
-  footerText: { textAlign: "center", marginTop: 24, paddingHorizontal: 30 },
+  footerText: {
+    textAlign: "center",
+    marginTop: 24,
+    paddingHorizontal: 30,
+    lineHeight: 18,
+  },
 });
 
 export default ReceiptScreen;

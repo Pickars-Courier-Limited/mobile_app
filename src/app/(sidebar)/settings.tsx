@@ -1,560 +1,319 @@
-import React, { useEffect, useState } from "react";
-import {
-  View,
-  ScrollView,
-  StyleSheet,
-  TouchableOpacity,
-  Image,
-  Platform,
-  StatusBar,
-  Linking,
-  Modal,
-  KeyboardAvoidingView,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
-import { useDispatch, useSelector } from "react-redux";
+import React, { useCallback, useEffect, useState } from "react";
+import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
+import { Image } from "expo-image";
 import {
   ChevronRight,
-  ArrowLeft,
+  CircleHelp,
+  FileText,
+  LogOut,
   Mail,
-  Edit3,
-  X,
-  AlertCircle,
+  Megaphone,
+  Monitor,
+  Moon,
+  Phone,
+  ShieldCheck,
+  Sun,
+  Wallet,
 } from "lucide-react-native";
-import { useTheme } from "@/contexts/ThemeContext";
+import { useTheme, type ThemeMode } from "@/contexts/ThemeContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { AppText } from "@/components/texts/AppText";
 import { BottomPrompt } from "@/components/modals/BottomPrompt";
-import { AppDispatch } from "@/api/store";
-import { getUserProfile } from "@/api/User/userSlice";
-
-const INK = "#17140F";
-const ACCENT = "#ff0000";
-const MONO = Platform.select({
-  ios: "Courier",
-  android: "monospace",
-  default: "monospace",
-});
-const BODY_FONT = "Lufga-Regular";
+import {
+  Group,
+  PillButton,
+  Row,
+  ScreenHeader,
+  Segmented,
+  Toggle,
+  ngn,
+} from "@/components/ui/kit";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { getUserProfile, selectUserProfile } from "@/store/slices/user";
+import { useApplyProfile } from "@/hooks/profile/useApplyProfile";
+import { accountApi } from "@/services/api/rewards.api";
+import { getErrorMessage } from "@/services/api/errors";
+import { useToast } from "@/contexts/ToastContext";
+import { WEB_BASE_URL } from "@/config/env";
 
 const DEFAULT_AVATAR = require("../../../assets/images/rider.png");
 
-const RADIUS = { sm: 8, md: 12, lg: 16, xl: 24, pill: 999 };
+const titleCase = (s = "") => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
-// ────────────────────────────────────────────────
-// Menu row (same as profile)
-// ────────────────────────────────────────────────
-type MenuItemProps = {
-  icon: React.ReactNode;
-  label: string;
-  description?: string;
-  isLast?: boolean;
-  onPress?: () => void;
-  rightElement?: React.ReactNode;
-};
-
-function MenuItem({
-  icon,
-  label,
-  description,
-  isLast,
-  onPress,
-  rightElement,
-}: MenuItemProps) {
-  const { theme, isDark } = useTheme();
-  const borderColor = isDark ? "rgba(255,255,255,0.06)" : "rgba(20,19,15,0.06)";
-
-  return (
-    <TouchableOpacity
-      activeOpacity={onPress ? 0.7 : 1}
-      onPress={onPress}
-      disabled={!onPress}
-      style={[
-        styles.menuRow,
-        !isLast && {
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: borderColor,
-        },
-      ]}
-      accessibilityRole={onPress ? "button" : undefined}
-      accessibilityLabel={label}
-    >
-      <View style={[styles.menuIconWrap]}>{icon}</View>
-
-      <View style={{ marginLeft: 12, flex: 1 }}>
-        <AppText size={15} weight="medium" color={theme.text}>
-          {label}
-        </AppText>
-        {!!description && (
-          <AppText size={12} color={theme.gray} style={{ marginTop: 2 }}>
-            {description}
-          </AppText>
-        )}
-      </View>
-
-      {rightElement ??
-        (onPress && <ChevronRight size={18} color={theme.gray} />)}
-    </TouchableOpacity>
-  );
-}
-
-function SectionCard({
-  title,
-  children,
-}: {
-  title: string;
-  children?: React.ReactNode;
-}) {
-  const { theme, isDark } = useTheme();
-  const cardBg = isDark ? "rgba(255,255,255,0.05)" : "#FFFFFF";
-  const cardBorder = isDark ? "rgba(255,255,255,0.08)" : "rgba(20,19,15,0.07)";
-  const sectionLabelColor = isDark
-    ? "rgba(255,255,255,0.48)"
-    : "rgba(0,0,0,0.45)";
-
-  return (
-    <View style={{ marginBottom: 26 }}>
-      <AppText
-        size={11}
-        weight="bold"
-        color={sectionLabelColor}
-        style={[styles.sectionLabel, styles.monoText]}
-      >
-        {title}
-      </AppText>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: cardBg, borderColor: cardBorder },
-        ]}
-      >
-        {children}
-      </View>
-    </View>
-  );
-}
-
-// ────────────────────────────────────────────────
-// Contact Admin Modal
-// ────────────────────────────────────────────────
-function ContactAdminModal({
-  visible,
-  onClose,
-  currentEmail,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  currentEmail: string;
-}) {
-  const { theme, isDark } = useTheme();
-  const cardBg = isDark ? "#141416" : "#FFFFFF";
-
-  const handleContactAdmin = () => {
-    const subject = encodeURIComponent("Request to Change Email Address");
-    const body = encodeURIComponent(
-      `Current Email: ${currentEmail}\n\nNew Email: [Please enter your new email here]\n\nReason: `
-    );
-    Linking.openURL(
-      `mailto:contact@boringthinkers.com?subject=${subject}&body=${body}`
-    );
-    onClose();
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={{ flex: 1 }}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: cardBg }]}>
-            {/* Ink header */}
-            <View style={styles.modalInkHeader}>
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-              >
-                <Mail size={18} color={ACCENT} />
-                <AppText
-                  size={16}
-                  weight="bold"
-                  color="#FFFFFF"
-                  style={[, { letterSpacing: 1.5 }]}
-                >
-                  CHANGE EMAIL
-                </AppText>
-              </View>
-
-              <TouchableOpacity onPress={onClose} style={styles.modalCloseBtn}>
-                <X size={16} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
-
-            {/* <View style={styles.modalPerforationRow}>
-              {Array.from({ length: 20 }).map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.perfHole,
-                    {
-                      backgroundColor:
-                        cardBg === "#FFFFFF" ? "#F8F8FA" : "#0B0B0D",
-                      marginTop: 10,
-                    },
-                  ]}
-                />
-              ))}
-            </View> */}
-
-            <View style={{ padding: 24, gap: 20 }}>
-              <View style={{ alignItems: "center", gap: 12 }}>
-                <AlertCircle size={48} color={ACCENT} />
-                <AppText
-                  size={17}
-                  weight="600"
-                  color={theme.text}
-                  style={{ textAlign: "center" }}
-                >
-                  Email changes must be handled by admin
-                </AppText>
-                <AppText
-                  size={14}
-                  color={theme.gray}
-                  style={{ textAlign: "center", lineHeight: 20 }}
-                >
-                  To update your email address, please contact the
-                  administrator.{"\n\n"}
-                  Your current email will be included in the request.
-                </AppText>
-              </View>
-
-              <View
-                style={{
-                  backgroundColor: isDark
-                    ? "rgba(255,255,255,0.05)"
-                    : "#F7F7F8",
-                  padding: 16,
-                  borderRadius: RADIUS.md,
-                }}
-              >
-                <AppText
-                  size={13}
-                  weight="600"
-                  color={theme.gray}
-                  style={styles.monoText}
-                >
-                  CURRENT EMAIL
-                </AppText>
-                <AppText
-                  size={15}
-                  weight="600"
-                  color={theme.text}
-                  style={{ marginTop: 4 }}
-                >
-                  {currentEmail || "No email set"}
-                </AppText>
-              </View>
-
-              <TouchableOpacity
-                onPress={handleContactAdmin}
-                style={[
-                  styles.saveButton,
-                  { backgroundColor: ACCENT, marginTop: 8 },
-                ]}
-              >
-                <AppText
-                  size={15}
-                  weight="medium"
-                  color="#FFFFFF"
-                  style={{ fontFamily: BODY_FONT }}
-                >
-                  Send a Support Mail
-                </AppText>
-              </TouchableOpacity>
-
-              <TouchableOpacity onPress={onClose} style={styles.cancelButton}>
-                <AppText
-                  size={15}
-                  weight="600"
-                  color={theme.text}
-                  style={{ fontFamily: BODY_FONT }}
-                >
-                  Cancel
-                </AppText>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
-}
-
-// ────────────────────────────────────────────────
-// Main Email Settings Page
-// ────────────────────────────────────────────────
-export default function EmailSettingsPage() {
-  const { theme, isDark } = useTheme();
+export default function SettingsPage() {
+  const { theme, mode, setMode } = useTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const dispatch = useDispatch<AppDispatch>();
-  const [profile, setProfile] = useState<any>(null);
-  const [showContactModal, setShowContactModal] = useState(false);
-  const [loadingProfile, setLoadingProfile] = useState(false);
+  const dispatch = useAppDispatch();
+  const profile = useAppSelector(selectUserProfile);
+  const { logout } = useAuth();
+  const toast = useToast();
+  const applyProfile = useApplyProfile();
 
-  const currentEmail = profile?.email || "";
+  const [marketing, setMarketing] = useState<boolean>(
+    profile?.promotionNotifications !== false,
+  );
+  const [savingMarketing, setSavingMarketing] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
-  const goBack = () => router.back();
+  // Refresh when the screen comes back (e.g. after changing email/phone).
+  useFocusEffect(
+    useCallback(() => {
+      dispatch(getUserProfile())
+        .unwrap()
+        .catch(() => undefined);
+    }, [dispatch]),
+  );
+
   useEffect(() => {
-    const fetchData = async () => {
-      setLoadingProfile(true);
+    if (profile)
+      setMarketing(
+        profile.marketingEmails ?? profile.promotionNotifications !== false,
+      );
+  }, [profile?.marketingEmails, profile?.promotionNotifications]); // eslint-disable-line react-hooks/exhaustive-deps
 
-      try {
-        const profileRes = await dispatch(getUserProfile() as any).unwrap();
-        setProfile(profileRes);
-      } catch (error) {
-        console.error("Failed to fetch data:", error);
-      } finally {
-        setLoadingProfile(false);
-      }
-    };
-
-    fetchData();
-  }, [dispatch]);
-
-  const handleRequestChange = () => {
-    if (!currentEmail) {
-      // Optional: show a prompt if no email
-      return;
+  const onMarketing = async (next: boolean) => {
+    setMarketing(next);
+    setSavingMarketing(true);
+    try {
+      const saved = await accountApi.setMarketing(next);
+      await applyProfile({
+        marketingEmails: saved,
+        promotionNotifications: saved,
+        newsletterSubscription: saved,
+      });
+      toast.addToast(
+        saved
+          ? "We'll email you offers and news."
+          : "You won't get promotional emails.",
+        "success",
+        saved ? "Subscribed" : "Unsubscribed",
+      );
+    } catch (e) {
+      setMarketing(!next);
+      toast.addToast(
+        getErrorMessage(e, "Please try again."),
+        "error",
+        "Couldn't save",
+      );
+    } finally {
+      setSavingMarketing(false);
     }
-    setShowContactModal(true);
   };
 
+  const name =
+    titleCase(
+      `${profile?.firstName || ""} ${profile?.lastName || ""}`.trim(),
+    ) || "Your account";
+  const phone = profile?.phoneNumber
+    ? `${profile?.countryCode || ""} ${profile.phoneNumber}`.trim()
+    : "";
+  const avatar = profile?.imageUrl as string | undefined;
+
+  const themeOptions: {
+    key: ThemeMode;
+    label: string;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      key: "system",
+      label: "System",
+      icon: (
+        <Monitor
+          size={15}
+          color={mode === "system" ? theme.text : theme.muted}
+        />
+      ),
+    },
+    {
+      key: "light",
+      label: "Light",
+      icon: (
+        <Sun size={15} color={mode === "light" ? theme.text : theme.muted} />
+      ),
+    },
+    {
+      key: "dark",
+      label: "Dark",
+      icon: (
+        <Moon size={15} color={mode === "dark" ? theme.text : theme.muted} />
+      ),
+    },
+  ];
+
+  const ic = (Icon: any) => (
+    <Icon size={19} color={theme.textSecondary} strokeWidth={1.8} />
+  );
+
   return (
-    <View
-      style={[
-        styles.container,
-        { backgroundColor: isDark ? "#0B0B0D" : "#F8F8FA" },
-      ]}
-    >
-      <StatusBar
-        translucent
-        backgroundColor="transparent"
-        barStyle="light-content"
-      />
-
-      {/* Header */}
-      <View
-        style={[
-          styles.header,
-          { paddingTop: insets.top + 16, paddingBottom: 26 },
-        ]}
+    <View style={[s.screen, { backgroundColor: theme.background }]}>
+      <ScreenHeader title="Settings" />
+      <ScrollView
+        contentContainerStyle={s.body}
+        showsVerticalScrollIndicator={false}
       >
-        <TouchableOpacity
-          onPress={goBack}
-          style={[styles.backButton, { top: insets.top + 4 }]}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        {/* Profile card */}
+        <Pressable
+          onPress={() => router.push("/(sidebar)/profile")}
+          style={({ pressed }) => [
+            s.profileCard,
+            {
+              backgroundColor: pressed ? theme.surfaceAlt : theme.surface,
+              borderColor: theme.border,
+            },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Open profile"
         >
-          <ArrowLeft size={26} color="#FFFFFF" />
-        </TouchableOpacity>
-
-        <View style={styles.identityRow}>
-          <View style={styles.avatarRing}>
-            <Image
-              source={
-                profile?.avatarUrl ? { uri: profile.avatarUrl } : DEFAULT_AVATAR
-              }
-              style={styles.avatarImg}
-            />
-          </View>
-
-          <View style={{ marginLeft: 14, flex: 1 }}>
-            <AppText size={19} weight="bold" color="#FFFFFF">
-              Email Settings
+          <Image
+            source={avatar ? { uri: avatar } : DEFAULT_AVATAR}
+            style={s.avatar}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+          />
+          <View style={{ flex: 1, marginLeft: 14 }}>
+            <AppText
+              size={17}
+              weight="semibold"
+              color={theme.text}
+              numberOfLines={1}
+            >
+              {name}
             </AppText>
             <AppText
-              size={12.5}
-              color="rgba(255,255,255,0.6)"
-              style={styles.monoText}
+              size={13}
+              color={theme.muted}
+              numberOfLines={1}
+              style={{ marginTop: 2 }}
             >
-              Manage your account email
+              {profile?.email || phone || "Tap to view profile"}
             </AppText>
           </View>
-        </View>
-      </View>
+          <ChevronRight size={18} color={theme.muted} />
+        </Pressable>
 
-      <View style={styles.perforationRow}>
-        {Array.from({ length: 16 }).map((_, i) => (
-          <View key={i} style={[styles.perfHole, { marginTop: 11 }]} />
-        ))}
-      </View>
-
-      <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
-        <View style={styles.body}>
-          <SectionCard title="CURRENT EMAIL">
-            <View style={{ padding: 16 }}>
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
-              >
-                <View style={styles.menuIconWrap}>
-                  <Mail size={20} color={ACCENT} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <AppText size={15} weight="medium" color={theme.text}>
-                    {currentEmail || "No email configured"}
-                  </AppText>
-                  <AppText size={12} color={theme.gray}>
-                    This is the email linked to your account
-                  </AppText>
-                </View>
-              </View>
+        <Group title="Appearance" index={1}>
+          <View>
+            <AppText
+              size={15}
+              color={theme.text}
+              style={{ marginLeft: 16, marginTop: 14 }}
+            >
+              Theme
+            </AppText>
+            <View style={{ paddingHorizontal: 12 }}>
+              <Segmented
+                options={themeOptions}
+                value={mode}
+                onChange={setMode}
+              />
             </View>
-          </SectionCard>
-
-          <SectionCard title="EMAIL CHANGE">
-            <MenuItem
-              icon={<Edit3 size={18} color="#ff0000" />}
-              label="Request Email Change"
-              description="Contact admin to update your email"
-              isLast
-              onPress={handleRequestChange}
-            />
-          </SectionCard>
-
-          <View style={{ paddingHorizontal: 18, marginTop: 20 }}>
-            <AppText
-              size={12}
-              color={theme.gray}
-              style={{ textAlign: "center", lineHeight: 18 }}
-            >
-              For security reasons, email address changes are processed manually
-              by our admin team.
-            </AppText>
           </View>
-        </View>
+        </Group>
+
+        <Group title="Account" index={2}>
+          <Row
+            icon={ic(Wallet)}
+            label="Pickars Coins"
+            value={ngn(profile?.walletBalance as number)}
+            onPress={() => router.push("/(sidebar)/wallet")}
+          />
+          <Row
+            icon={ic(Mail)}
+            label="Email address"
+            value={profile?.email || "Add email"}
+            onPress={() =>
+              router.push({
+                pathname: "/(sidebar)/change_contact",
+                params: { kind: "email" },
+              })
+            }
+          />
+          <Row
+            icon={ic(Phone)}
+            label="Phone number"
+            value={phone}
+            onPress={() =>
+              router.push({
+                pathname: "/(sidebar)/change_contact",
+                params: { kind: "phone" },
+              })
+            }
+          />
+        </Group>
+
+        <Group title="Notifications" index={3}>
+          <Row
+            icon={ic(Megaphone)}
+            label="Offers & promotions"
+            description="Emails about discounts, vouchers and news"
+            right={
+              <Toggle
+                value={marketing}
+                onValueChange={onMarketing}
+                disabled={savingMarketing}
+              />
+            }
+          />
+        </Group>
+
+        <Group title="Support" index={4}>
+          <Row
+            icon={ic(CircleHelp)}
+            label="FAQ"
+            onPress={() => Linking.openURL(`${WEB_BASE_URL}/app/faqs`)}
+          />
+          <Row
+            icon={ic(FileText)}
+            label="Terms of service"
+            onPress={() => Linking.openURL(`${WEB_BASE_URL}/app/terms-of-use`)}
+          />
+          <Row
+            icon={ic(ShieldCheck)}
+            label="Privacy policy"
+            onPress={() =>
+              Linking.openURL(`${WEB_BASE_URL}/app/privacy-policy`)
+            }
+          />
+        </Group>
+
+        <PillButton
+          title="Log Out"
+          variant="danger"
+          icon={<LogOut size={18} color={theme.primary} />}
+          onPress={() => setConfirmLogout(true)}
+          style={{ marginTop: 8 }}
+        />
       </ScrollView>
 
-      <ContactAdminModal
-        visible={showContactModal}
-        onClose={() => setShowContactModal(false)}
-        currentEmail={currentEmail}
+      <BottomPrompt
+        visible={confirmLogout}
+        onRequestClose={() => setConfirmLogout(false)}
+        eyebrow="SIGN OUT"
+        title="Log out of Pickars?"
+        message="You'll need to sign in again to book deliveries."
+        confirmLabel="Log out"
+        cancelLabel="Cancel"
+        danger
+        onConfirm={() => {
+          setConfirmLogout(false);
+          logout().catch(() => router.replace("/(auth)/login"));
+        }}
       />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  header: { backgroundColor: INK, paddingHorizontal: 20, position: "relative" },
-  backButton: {
-    position: "absolute",
-    left: 16,
-    padding: 8,
-    zIndex: 10,
-  },
-  identityRow: { flexDirection: "row", alignItems: "center", marginTop: 48 },
-  avatarRing: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 1.5,
-    borderColor: ACCENT,
-    padding: 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarImg: { width: "100%", height: "100%", borderRadius: 28 },
-  perforationRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 8,
-    height: 14,
-    marginTop: -7,
-    backgroundColor: INK,
-  },
-  perfHole: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: "#0B0B0D",
-  },
-  monoText: { fontFamily: MONO },
-  body: { paddingHorizontal: 18, paddingTop: 28, paddingBottom: 60 },
-
-  sectionLabel: { letterSpacing: 1.5, marginBottom: 10, paddingHorizontal: 4 },
-  sectionCard: { borderRadius: RADIUS.lg, borderWidth: 1, overflow: "hidden" },
-  menuRow: {
+const s = StyleSheet.create({
+  screen: { flex: 1 },
+  body: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 48 },
+  profileCard: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    borderRadius: RADIUS.md,
+    padding: 16,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: 18,
   },
-  menuIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: RADIUS.sm,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#ff000010",
-  },
-
-  // Modal Styles (same as profile)
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.65)",
-    justifyContent: "flex-end",
-  },
-  modalContent: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    overflow: "hidden",
-    paddingBottom: 24,
-  },
-  modalInkHeader: {
-    backgroundColor: INK,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 16,
-  },
-  modalCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  modalPerforationRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 8,
-    height: 14,
-    marginTop: -7,
-    backgroundColor: INK,
-  },
-
-  cancelButton: {
-    paddingVertical: 16,
-    paddingHorizontal: 22,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1.5,
-    borderColor: "rgba(255,255,255,0.16)",
-    backgroundColor: "rgba(255,255,255,0.04)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  saveButton: {
-    paddingVertical: 16,
-    borderRadius: RADIUS.pill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  avatar: { width: 56, height: 56, borderRadius: 28 },
 });

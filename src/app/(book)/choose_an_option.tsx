@@ -1,24 +1,26 @@
+import { GlassBackButton } from "@/components/ui/GlassBackButton";
+import { tbg, tc, tbd } from "@/theme/themedSheet";
+import { DARK_MAP_STYLE } from "@/theme/mapStyles";
+import { themedSheet } from "@/theme/themedSheet";
 import { useState, useEffect, useRef } from "react";
 import {
   StyleSheet,
   View,
-  TouchableOpacity,
+  Pressable,
   ScrollView,
   Platform,
   StatusBar,
   Dimensions,
   Animated,
-  Pressable,
 } from "react-native";
-import { useDispatch } from "react-redux";
+import { useAppDispatch } from "@/store/hooks";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
-import { AppDispatch } from "@/api/store"; // Make sure this path is correct
-import { bookRide } from "@/api/Rides/Rides";
+import { bookRide } from "@/store/slices/rides";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -32,9 +34,8 @@ const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
  * CTA with notched edges. Same bones as before, dressed properly.
  */
 const ACCENT = "#FF0000"; // beacon-orange, corrected from plain red
-const INK = "#17140F";
-const KRAFT = "#FFF"; // warm paper tone for light mode
-const KRAFT_DARK = "#FF000012";
+const INK = "#111111";
+const KRAFT = "#FFFFFF"; // warm paper tone for light mode
 const MONO = Platform.select({
   ios: "Courier",
   android: "monospace",
@@ -44,16 +45,16 @@ const RADIUS = { sm: 12, md: 16, lg: 22, xl: 28, pill: 999 };
 
 function useBrandColors(isDark: boolean) {
   return {
-    bg: isDark ? "#0B0B0D" : KRAFT,
-    surface: isDark ? KRAFT_DARK : "#FFFDF8",
-    surfaceAlt: isDark ? "#242019" : "#EDE4D3",
-    border: isDark ? "rgba(255,255,255,0.10)" : "rgba(23,20,15,0.14)",
-    borderStrong: isDark ? "rgba(255,255,255,0.22)" : "rgba(23,20,15,0.35)",
-    textPrimary: isDark ? "#FBF7EF" : INK,
-    textMuted: isDark ? "#9C948050" : "#7A705C",
-    accent: ACCENT,
-    accentDim: "#FF5B1F14",
-    stampInk: isDark ? "#FF8B5A" : "#B23A0E",
+    bg: isDark ? "#000000" : "#FFFFFF",
+    surface: isDark ? "#121212" : "#F4F4F4",
+    surfaceAlt: isDark ? "#121212" : "#F4F4F4",
+    border: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.07)",
+    borderStrong: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.07)",
+    textPrimary: isDark ? "#FFFFFF" : "#111111",
+    textMuted: isDark ? "#A3A3A3" : "#666666",
+    accent: isDark ? "#FC0404" : "#FF0000",
+    accentDim: isDark ? "rgba(252,4,4,0.12)" : "rgba(255,0,0,0.08)",
+    stampInk: isDark ? "#FC0404" : "#FF0000",
   };
 }
 
@@ -80,7 +81,7 @@ const Shimmer = ({ style }: { style?: any }) => {
       style={[
         style,
         {
-          backgroundColor: "#f4f4f4",
+          backgroundColor: tbg("#f4f4f4"),
           opacity: shimmerAnim.interpolate({
             inputRange: [0, 1],
             outputRange: [0.4, 0.85],
@@ -100,13 +101,13 @@ const PerforationDivider = ({
   bgColor: string;
 }) => (
   <View style={styles.perfRow}>
-    <View style={[styles.perfNotch, { backgroundColor: "#f4f4f4" }]} />
+    <View style={[styles.perfNotch, { backgroundColor: tbg("#f4f4f4", "container") }]} />
     <View style={styles.perfDashes}>
       {Array.from({ length: 26 }).map((_, i) => (
-        <View key={i} style={[styles.perfDash, { backgroundColor: color }]} />
+        <View key={i} style={[styles.perfDash, { backgroundColor: tbg(color, "color") }]} />
       ))}
     </View>
-    <View style={[styles.perfNotch, { backgroundColor: "#f4f4f4" }]} />
+    <View style={[styles.perfNotch, { backgroundColor: tbg("#f4f4f4", "container") }]} />
   </View>
 );
 
@@ -114,7 +115,7 @@ export default function ChooseAnOption() {
   const { isDark } = useTheme();
   const colors = useBrandColors(isDark);
   const router = useRouter();
-  const dispatch = useDispatch<AppDispatch>();
+  const dispatch = useAppDispatch();
 
   const params = useLocalSearchParams();
   const pickupLocation = params.pickupLocation
@@ -243,9 +244,9 @@ export default function ChooseAnOption() {
   const getVehicleIcon = (title: string, isSelected: boolean) => {
     const iconColor = isSelected ? colors.accent : colors.textMuted;
     return title.toLowerCase().includes("bike") ? (
-      <Ionicons name="bicycle-outline" size={24} color={iconColor} />
+      <Ionicons name="bicycle-outline" size={24} color={tc(iconColor)} />
     ) : (
-      <Ionicons name="cube-outline" size={24} color={iconColor} />
+      <Ionicons name="cube-outline" size={24} color={tc(iconColor)} />
     );
   };
 
@@ -253,7 +254,7 @@ export default function ChooseAnOption() {
     isLoadingCalculatePrice || !selectedBike || isSurge || isBooking;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.bg }]}>
+    <View style={[styles.container, { backgroundColor: tbg(colors.bg, "bg") }]}>
       <StatusBar
         barStyle={isDark ? "light-content" : "dark-content"}
         translucent
@@ -263,6 +264,8 @@ export default function ChooseAnOption() {
       <MapView
         style={styles.map}
         provider={PROVIDER_GOOGLE}
+        customMapStyle={isDark ? DARK_MAP_STYLE : undefined}
+        userInterfaceStyle={isDark ? "dark" : "light"}
         region={{
           latitude: mapLat,
           longitude: mapLng,
@@ -276,16 +279,16 @@ export default function ChooseAnOption() {
               style={[
                 styles.pulse,
                 {
-                  backgroundColor: colors.accentDim,
+                  backgroundColor: tbg(colors.accentDim, "accentDim"),
                   transform: [{ scale: pulseAnim }],
                 },
               ]}
             />
-            <View style={[styles.markerPin, { backgroundColor: INK }]}>
+            <View style={[styles.markerPin, { backgroundColor: tbg(INK, "INK") }]}>
               <View
                 style={[
                   styles.markerPinCore,
-                  { backgroundColor: colors.accent },
+                  { backgroundColor: tbg(colors.accent, "accent") },
                 ]}
               />
             </View>
@@ -293,33 +296,24 @@ export default function ChooseAnOption() {
         </Marker>
       </MapView>
 
-      <TouchableOpacity
-        activeOpacity={0.8}
-        style={[
-          styles.backBtn,
-          { backgroundColor: colors.surface, borderColor: colors.borderStrong },
-        ]}
-        onPress={() => router.back()}
-      >
-        <Ionicons name="arrow-back" color={colors.textPrimary} size={20} />
-      </TouchableOpacity>
+      <GlassBackButton style={styles.backBtn} />
 
       {isSurge && (
         <View style={styles.surgeWrap}>
           <View style={styles.stampBadge}>
-            <Ionicons name="warning-outline" size={20} color="#fff" />
+            <Ionicons name="warning-outline" size={20} color={tc("#fff")} />
             <View style={{ flex: 1, marginLeft: 10 }}>
               <AppText
                 size={13}
                 weight="bold"
-                color="#fff"
+                color={tc("#fff")}
                 style={[styles.monoText, { letterSpacing: 1.5 }]}
               >
                 SURGE · 45% OVER BASE
               </AppText>
               <AppText
                 size={11}
-                color="#fff"
+                color={tc("#fff")}
                 style={{ opacity: 0.85, marginTop: 2 }}
               >
                 Demand is high right now — fares reflect it.
@@ -329,34 +323,34 @@ export default function ChooseAnOption() {
         </View>
       )}
 
-      <View style={[styles.bottomCard, { backgroundColor: "#f4f4f4" }]}>
+      <View style={[styles.bottomCard, { backgroundColor: tbg("#f4f4f4", "container") }]}>
         <View
-          style={[styles.dragHandle, { backgroundColor: colors.borderStrong }]}
+          style={[styles.dragHandle, { backgroundColor: tbg(colors.borderStrong, "borderStrong") }]}
         />
 
         <View
           style={[
             styles.summaryContainer,
-            { backgroundColor: colors.bg, borderColor: colors.border },
+            { backgroundColor: tbg(colors.bg, "bg"), borderColor: tbd(colors.border, "border") },
           ]}
         >
           <AppText
             size={12}
             weight="bold"
-            color={colors.textMuted}
+            color={tc(colors.textMuted)}
             style={[styles.monoText, { letterSpacing: 2, marginBottom: 8 }]}
           >
             PICKUP
           </AppText>
           <View style={styles.addressRow}>
-            <View style={[styles.iconCircle, { backgroundColor: INK }]}>
-              <Ionicons name="location" color={colors.accent} size={16} />
+            <View style={[styles.iconCircle, { backgroundColor: tbg(INK, "INK") }]}>
+              <Ionicons name="location" color={tc(colors.accent)} size={16} />
             </View>
             <View style={{ flex: 1 }}>
               <AppText
                 size={14}
                 weight="bold"
-                color={colors.textPrimary}
+                color={tc(colors.textPrimary)}
                 numberOfLines={2}
               >
                 {pickupLocation?.pickupAddress || "Port Harcourt, Rivers"}
@@ -364,12 +358,12 @@ export default function ChooseAnOption() {
             </View>
             {deliveryLocations.length > 0 && (
               <View
-                style={[styles.stopBadge, { borderColor: INK, marginLeft: 6 }]}
+                style={[styles.stopBadge, { borderColor: tbd(INK, "INK"), marginLeft: 6 }]}
               >
                 <AppText
                   size={10}
                   weight="bold"
-                  color={INK}
+                  color={tc(INK)}
                   style={styles.monoText}
                 >
                   {deliveryLocations.length}{" "}
@@ -381,12 +375,12 @@ export default function ChooseAnOption() {
         </View>
 
         <View style={styles.sectionTitleRow}>
-          <AppText size={15} weight="bold" color={colors.textPrimary}>
+          <AppText size={15} weight="bold" color={tc(colors.textPrimary)}>
             Delivery Options
           </AppText>
           <AppText
             size={10}
-            color={colors.textMuted}
+            color={tc(colors.textMuted)}
             style={[styles.monoText, { letterSpacing: 1 }]}
           >
             SELECT ONE
@@ -394,7 +388,7 @@ export default function ChooseAnOption() {
         </View>
 
         <PerforationDivider
-          color={colors.borderStrong}
+          color={tc(colors.borderStrong)}
           bgColor={colors.surface}
         />
 
@@ -408,7 +402,7 @@ export default function ChooseAnOption() {
                   key={i as any}
                   style={[
                     styles.optionCard,
-                    { backgroundColor: '#fff', borderColor: '#fff' },
+                    { backgroundColor: tbg('#fff'), borderColor: tbd('#fff') },
                   ]}
                 >
                   <Shimmer
@@ -454,12 +448,12 @@ export default function ChooseAnOption() {
                       style={[
                         styles.optionCard,
                         {
-                          backgroundColor: colors.bg,
-                          borderColor: colors.border,
+                          backgroundColor: tbg(colors.bg, "bg"),
+                          borderColor: tbd(colors.border, "border"),
                         },
                         isSelected && {
-                          borderColor: colors.accent,
-                          backgroundColor: colors.accentDim,
+                          borderColor: tbd(colors.accent, "accent"),
+                          backgroundColor: tbg(colors.accentDim, "accentDim"),
                           borderStyle: "dashed",
                         },
                         !isEnabled && { opacity: 0.5 },
@@ -477,7 +471,7 @@ export default function ChooseAnOption() {
                           style={[
                             styles.stampMark,
                             {
-                              borderColor:'red',
+                              borderColor: tbd('red'),
                               opacity: stampAnim,
                               transform: [
                                 { rotate: "-12deg" },
@@ -494,7 +488,7 @@ export default function ChooseAnOption() {
                           <AppText
                             size={10}
                             weight="bold"
-                            color={'#fff'}
+                            color={tc('#fff')}
                             style={[
                               styles.monoText,
                               {
@@ -510,8 +504,8 @@ export default function ChooseAnOption() {
                         <View
                           style={[
                             styles.iconWrapper,
-                            { backgroundColor: "#F4F4F4" },
-                            isSelected && { backgroundColor: INK },
+                            { backgroundColor: tbg("#F4F4F4") },
+                            isSelected && { backgroundColor: tbg(INK, "INK") },
                           ]}
                         >
                           {getVehicleIcon(bike.title, isSelected)}
@@ -520,13 +514,13 @@ export default function ChooseAnOption() {
                           <AppText
                             size={16}
                             weight="bold"
-                            color={colors.textPrimary}
+                            color={tc(colors.textPrimary)}
                           >
                             {bike.title}
                           </AppText>
                           <AppText
                             size={12}
-                            color={colors.textMuted}
+                            color={tc(colors.textMuted)}
                             numberOfLines={1}
                             style={{ marginTop: 2 }}
                           >
@@ -552,7 +546,7 @@ export default function ChooseAnOption() {
               })}
 
           <View style={styles.footerContainer}>
-            <TouchableOpacity
+            <Pressable
               activeOpacity={0.85}
               disabled={isCtaDisabled}
               onPress={handleProceed}
@@ -568,15 +562,15 @@ export default function ChooseAnOption() {
                   style={styles.ctaBar}
                 >
                   <LinearGradient
-                    colors={[ACCENT, "#D6440F"]}
+                    colors={isDark ? ["#FC0404", "#FC0404"] : ["#FF0000", "#FF0000"]}
                     style={styles.ctaCircle}
                   >
-                    <Ionicons name="checkmark-done" size={17} color="#FFFFFF" />
+                    <Ionicons name="checkmark-done" size={17} color={tc("#FFFFFF")} />
                   </LinearGradient>
                   <AppText
                     size={14}
                     weight="bold"
-                    color="#FFFFFF"
+                    color={tc("#FFFFFF")}
                     style={[
                       styles.monoText,
                       { flex: 1, marginLeft: 14, letterSpacing: 0.5 },
@@ -591,7 +585,7 @@ export default function ChooseAnOption() {
                       : "CONFIRM & DISPATCH"}
                   </AppText>
                   <View style={styles.ctaCircleOutline}>
-                    <Ionicons name="arrow-forward" size={16} color={INK} />
+                    <Ionicons name="arrow-forward" size={16} color={tc(INK)} />
                   </View>
                 </LinearGradient>
                 {/* torn-stub notches */}
@@ -599,18 +593,18 @@ export default function ChooseAnOption() {
                   style={[
                     styles.stubNotch,
                     styles.stubNotchLeft,
-                    { backgroundColor: colors.surface },
+                    { backgroundColor: tbg(colors.surface, "surface") },
                   ]}
                 />
                 <View
                   style={[
                     styles.stubNotch,
                     styles.stubNotchRight,
-                    { backgroundColor: colors.surface },
+                    { backgroundColor: tbg(colors.surface, "surface") },
                   ]}
                 />
               </View>
-            </TouchableOpacity>
+            </Pressable>
           </View>
         </ScrollView>
       </View>
@@ -618,7 +612,7 @@ export default function ChooseAnOption() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   container: { flex: 1 },
   map: {
     width: SCREEN_WIDTH,
@@ -685,11 +679,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: RADIUS.xl,
     paddingHorizontal: 16,
     paddingTop: 14,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: -10 },
-    shadowOpacity: 0.06,
-    shadowRadius: 20,
-    elevation: 15,
+
   },
   dragHandle: {
     width: 40,

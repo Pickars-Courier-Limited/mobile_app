@@ -1,31 +1,68 @@
+import "@/utils/secureLogging"; // first: release builds never log tokens/OTPs/phones
+import { openExternal } from "@/services/security/safeParams";
+// Must run first: lets push notifications show while the app is open.
+import "@/services/push/notificationHandler";
+import { themedSheet } from "@/theme/themedSheet";
 import { Stack } from "expo-router";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useState } from "react";
-import { Platform, View, StyleSheet, Linking, Alert } from "react-native";
+import { Platform, View, StyleSheet, Linking, Modal } from "react-native";
+import * as Updates from "expo-updates";
 
 import axios from "axios";
 import NetInfo from "@react-native-community/netinfo";
 
 // Contexts
-import { ThemeProvider } from "@/contexts/ThemeContext";
+import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
+import { AppOpenTracker } from "@/components/app/AppOpenTracker";
+import { AppAlertHost, showAlert } from "@/components/modals/AppAlert";
+import { WalletSync } from "@/components/app/WalletSync";
+import { StatusBar as ExpoStatusBar } from "expo-status-bar";
 import { ToastProvider } from "@/contexts/ToastContext";
 import { LocationProvider } from "@/contexts/LocationContext";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { CustomerCallProvider } from "@/contexts/CustomerCallProvider";
 import { SocketProvider } from "@/contexts/SocketContext";
 
 // Redux
 import { Provider } from "react-redux";
-import store from "@/api/store";
+import store from "@/store";
 
 // Components
 import { AppText } from "@/components/texts/AppText";
 import { RoundedButton } from "@/components/buttons/RoundedButton";
-import { AppUpdateModal } from "@/components/modals/AppUpdateModal"; // ← New Import
+import { AppUpdateModal } from "@/components/modals/AppUpdateModal";
 
-import { BaseUrl } from "@/api/baseurl";
+import { BaseUrl } from "@/config/env";
+import NoInternetModal from "@/components/modals/NoInternetModal";
+import { registerDeviceAnonymously } from "@/services/push/pushNotifications";
+import { NotificationDeepLinkBridge } from "@/components/notifications/NotificationDeepLinkBridge";
 
 SplashScreen.preventAutoHideAsync();
+
+type BottomAlertState = {
+  visible: boolean;
+  title: string;
+  message: string;
+};
+
+/** Screen background + status bar follow the active theme. */
+function ThemedStack() {
+  const { theme, isDark } = useTheme();
+  return (
+    <>
+      <ExpoStatusBar style={isDark ? "light" : "dark"} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: "slide_from_right",
+          contentStyle: { backgroundColor: theme.background },
+        }}
+      />
+    </>
+  );
+}
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
@@ -41,28 +78,89 @@ export default function RootLayout() {
   const [isRetrying, setIsRetrying] = useState(false);
   const [isConnected, setIsConnected] = useState<boolean | null>(true);
 
+  // Track whether initial network check has completed to stop false triggers on load
+  const [hasCheckedNetwork, setHasCheckedNetwork] = useState(false);
+
   // App Update
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updateData, setUpdateData] = useState<any>(null);
 
+  // Bottom-sheet alert (replaces native Alert.alert)
+  const [bottomAlert, setBottomAlert] = useState<BottomAlertState>({
+    visible: false,
+    title: "",
+    message: "",
+  });
+
+  const showBottomAlert = (title: string, message: string) => showAlert(title, message);
+
+  const closeBottomAlert = () => {
+    setBottomAlert((prev) => ({ ...prev, visible: false }));
+  };
+
+  // Register this device for (promotional) push notifications on first launch,
+  // before login. Linking to the user happens in AuthContext after login.
+  useEffect(() => {
+    registerDeviceAnonymously();
+  }, []);
+
+  // Tapping a push: chat → open chat; missed call → open the ride.
+
+  // Check for Expo OTA Updates on mount
+  useEffect(() => {
+    async function checkForExpoUpdates() {
+      if (__DEV__) {
+        return;
+      }
+      try {
+        const update = await Updates.checkForUpdateAsync();
+        if (update.isAvailable) {
+          console.log("📥 Downloading new OTA update...");
+          await Updates.fetchUpdateAsync();
+          console.log("✅ OTA update downloaded. Reloading app...");
+          await Updates.reloadAsync();
+        }
+      } catch (error) {
+        console.log("❌ Error checking for Expo OTA update:", error);
+      }
+    }
+
+    checkForExpoUpdates();
+  }, []);
+
   // Network Listener
   useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      const connected = !!state.isConnected && !!state.isInternetReachable;
-      setIsConnected(connected);
-      setShowNoInternetModal(!connected);
-    });
+    const handleNetworkState = (state: any) => {
+      // NetInfo sometimes returns null/undefined for reachability on initial boot
+      if (state.isConnected !== null) {
+        const connected =
+          !!state.isConnected && (state.isInternetReachable ?? true);
+        setIsConnected(connected);
+
+        // Only display modal if we've completed the check AND we are offline
+        if (hasCheckedNetwork) {
+          setShowNoInternetModal(!connected);
+        }
+      }
+    };
+
+    const unsubscribe = NetInfo.addEventListener(handleNetworkState);
 
     NetInfo.fetch().then((state) => {
-      const connected = !!state.isConnected && !!state.isInternetReachable;
+      const connected =
+        !!state.isConnected && (state.isInternetReachable ?? true);
       setIsConnected(connected);
-      setShowNoInternetModal(!connected);
+      setHasCheckedNetwork(true); // Mark initial check as done
+
+      if (!connected) {
+        setShowNoInternetModal(true);
+      }
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [hasCheckedNetwork]);
 
-  // App Update Check
+  // App Update Check (Backend version check)
   const checkAppUpdate = async () => {
     try {
       const platform = Platform.OS;
@@ -88,9 +186,6 @@ export default function RootLayout() {
     }
   };
 
-  // Opens the correct App Store / Play Store link (per the platform the
-  // backend already resolved into updateData.updateUrl) and falls back to
-  // an alert if the device can't handle the URL for some reason.
   const openStoreLink = async (url?: string) => {
     if (!url) {
       console.log("No store URL provided");
@@ -98,18 +193,17 @@ export default function RootLayout() {
     }
 
     try {
-      const canOpen = await Linking.canOpenURL(url);
-      if (canOpen) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert(
+      // Store URL comes from the server: only open trusted store/web hosts.
+      const opened = await openExternal(url);
+      if (!opened) {
+        showBottomAlert(
           "Unable to open store",
           "We couldn't open the app store link on this device."
         );
       }
     } catch (error) {
       console.log("Failed to open store link:", error);
-      Alert.alert(
+      showBottomAlert(
         "Unable to open store",
         "Something went wrong trying to open the store link."
       );
@@ -127,8 +221,12 @@ export default function RootLayout() {
     setIsRetrying(true);
     try {
       const state = await NetInfo.fetch();
-      const connected = !!state.isConnected && !!state.isInternetReachable;
-      if (connected) setShowNoInternetModal(false);
+      const connected =
+        !!state.isConnected && (state.isInternetReachable ?? true);
+      setIsConnected(connected);
+      if (connected) {
+        setShowNoInternetModal(false);
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -143,44 +241,20 @@ export default function RootLayout() {
       <LocationProvider>
         <ToastProvider>
           <SocketProvider>
-            <AuthProvider>
-              <Provider store={store}>
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    animation: "slide_from_right",
-                  }}
+            <Provider store={store}>
+              <AuthProvider>
+                <CustomerCallProvider>
+                <NotificationDeepLinkBridge />
+                <ThemedStack />
+                <AppOpenTracker />
+                <WalletSync />
+
+                <NoInternetModal
+                  visible={showNoInternetModal}
+                  isRetrying={isRetrying}
+                  onRetry={handleRetry}
+                  onClose={() => setShowNoInternetModal(false)}
                 />
-
-                {/* No Internet Modal */}
-                {showNoInternetModal && (
-                  <View style={styles.modalOverlay}>
-                    <View style={styles.modalContent}>
-                      <AppText
-                        weight="bold"
-                        size={22}
-                        style={{ marginBottom: 12, textAlign: "center" }}
-                      >
-                        No Internet Connection
-                      </AppText>
-                      <AppText
-                        style={{
-                          textAlign: "center",
-                          marginBottom: 32,
-                          lineHeight: 22,
-                        }}
-                      >
-                        Please check your internet connection and try again.
-                      </AppText>
-                      <RoundedButton
-                        title={isRetrying ? "Checking..." : "Retry"}
-                        onPress={handleRetry}
-                        disabled={isRetrying}
-                      />
-                    </View>
-                  </View>
-                )}
-
                 {/* Standalone App Update Modal */}
                 <AppUpdateModal
                   visible={showUpdateModal}
@@ -188,8 +262,12 @@ export default function RootLayout() {
                   onUpdate={() => openStoreLink(updateData?.updateUrl)}
                   onLater={() => setShowUpdateModal(false)}
                 />
-              </Provider>
-            </AuthProvider>
+
+                {/* Themed bottom-sheet alerts (replaces Alert.alert app-wide) */}
+                <AppAlertHost />
+                </CustomerCallProvider>
+              </AuthProvider>
+            </Provider>
           </SocketProvider>
         </ToastProvider>
       </LocationProvider>
@@ -197,7 +275,7 @@ export default function RootLayout() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   modalOverlay: {
     position: "absolute",
     top: 0,
@@ -214,5 +292,16 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     paddingBottom: 48,
+  },
+  alertTitle: {
+    fontFamily: "Lufga-SemiBold",
+    fontSize: 18,
+    marginBottom: 8,
+  },
+  alertMessage: {
+    fontFamily: "Lufga-Regular",
+    fontSize: 14,
+    marginBottom: 20,
+    color: "#555",
   },
 });

@@ -1,11 +1,13 @@
+import { FadeInUp } from "@/theme/animations";
+import { GlassBackButton } from "@/components/ui/GlassBackButton";
+import { tbg, tc, themedSheet } from "@/theme/themedSheet";
 import React, { useEffect, useState, useCallback } from "react";
 import {
   View,
   ScrollView,
   StyleSheet,
-  TouchableOpacity,
+  Pressable,
   Switch,
-  Image,
   Platform,
   StatusBar,
   Linking,
@@ -15,47 +17,52 @@ import {
   Keyboard,
   Animated,
   Easing,
+  ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { useDispatch } from "react-redux";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Image } from "expo-image";
+import { BlurView } from "expo-blur";
 import {
   ShieldCheck,
   FileText,
   Bell,
+  BellOff,
   ChevronRight,
   User as UserIcon,
-  Pencil,
-  Calendar,
   ArrowLeft,
   User,
   Edit3,
   X,
+  Camera,
+  Mail,
+  Phone,
+  Wallet,
+  Settings as SettingsIcon,
 } from "lucide-react-native";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
-import { getUserProfile, updateUserProfile } from "@/api/User/userSlice";
-import { BottomPrompt } from "@/components/modals/BottomPrompt";
-import { getRidesForCustomer } from "@/api/Rides/Rides";
+import {
+  getUserProfile,
+  selectUserProfile,
+  updateUserProfile,
+} from "@/store/slices/user";
+import { useApplyProfile } from "@/hooks/profile/useApplyProfile";
+import { pickImage } from "@/services/media/pickImage";
+import { accountApi } from "@/services/api/rewards.api";
+import { useToast } from "@/contexts/ToastContext";
+import { WEB_BASE_URL } from "@/config/env";
 
-const WEB_BASE_URL = "https://www.pickars.com";
-
-const INK = "#17140F";
-const ACCENT = "#ff0000";
-const MONO = Platform.select({
-  ios: "Courier",
-  android: "monospace",
-  default: "monospace",
-});
+const ACCENT = "#FF0000";
 const BODY_FONT = "Lufga-Regular";
-
 const DEFAULT_AVATAR = require("../../../assets/images/rider.png");
 const PUSH_PREF_KEY = "@push_notifications_enabled";
+const PROFILE_CACHE_KEY = "@pickars_profile_cache";
 
-const RADIUS = { sm: 8, md: 12, lg: 16, xl: 24, pill: 999 };
-
+const RADIUS = { sm: 10, md: 14, lg: 18, xl: 24, pill: 999 };
 const capitalize = (name = "") =>
   name ? name.charAt(0).toUpperCase() + name.slice(1).toLowerCase() : "";
 
@@ -77,7 +84,7 @@ const Shimmer = ({
         duration: 1200,
         easing: Easing.inOut(Easing.ease),
         useNativeDriver: true,
-      })
+      }),
     );
     shimmer.start();
     return () => shimmer.stop();
@@ -94,7 +101,7 @@ const Shimmer = ({
         {
           width,
           height,
-          backgroundColor: "#e0e0e0",
+          backgroundColor: tbg("#e0e0e0"),
           borderRadius,
           overflow: "hidden",
         },
@@ -103,14 +110,14 @@ const Shimmer = ({
     >
       <Animated.View
         style={{
-          ...StyleSheet.absoluteFillObject,
+          ...StyleSheet.absoluteFill,
           transform: [{ translateX }],
         }}
       >
         <View
           style={{
-            ...StyleSheet.absoluteFillObject,
-            backgroundColor: "rgba(255,255,255,0.6)",
+            ...StyleSheet.absoluteFill,
+            backgroundColor: tbg("rgba(255,255,255,0.6)"),
             transform: [{ skewX: "-20deg" }],
           }}
         />
@@ -119,62 +126,155 @@ const Shimmer = ({
   );
 };
 
-const ShimmerDark = ({
-  width = "100%",
-  height = 20,
-  borderRadius = 8,
-  style,
-}: any) => {
-  const shimmerAnimated = new Animated.Value(0);
-
-  React.useEffect(() => {
-    const shimmer = Animated.loop(
-      Animated.timing(shimmerAnimated, {
-        toValue: 1,
-        duration: 1200,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: true,
-      })
-    );
-    shimmer.start();
-    return () => shimmer.stop();
-  }, []);
-
-  const translateX = shimmerAnimated.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-300, 300],
-  });
+// ────────────────────────────────────────────────
+// Reusable Bottom Alert Modal
+// ────────────────────────────────────────────────
+function ConfirmBottomModal({
+  visible,
+  onClose,
+  icon,
+  title,
+  message,
+  confirmLabel,
+  cancelLabel = "Cancel",
+  danger = false,
+  onConfirm,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  icon: React.ReactNode;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+}) {
+  const { theme, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
+  const sheetBg = isDark ? "#141416" : "#FFFFFF";
+  const cancelBg = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
 
   return (
-    <View
-      style={[
-        {
-          width,
-          height,
-          backgroundColor: "#2a2a2a",
-          borderRadius,
-          overflow: "hidden",
-        },
-        style,
-      ]}
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
     >
-      <Animated.View
-        style={{
-          ...StyleSheet.absoluteFillObject,
-          transform: [{ translateX }],
-        }}
-      >
-        <View
-          style={{
-            ...StyleSheet.absoluteFillObject,
-            backgroundColor: "rgba(255,255,255,0.08)",
-            transform: [{ skewX: "-20deg" }],
-          }}
+      <View style={styles.modalOverlay}>
+        <BlurView
+          intensity={35}
+          tint={isDark ? "dark" : "light"}
+          style={StyleSheet.absoluteFill}
         />
-      </Animated.View>
-    </View>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
+          style={[
+            styles.modalContent,
+            {
+              backgroundColor: tbg(sheetBg, "sheetBg"),
+              paddingBottom: Math.max(insets.bottom + 16, 28),
+            },
+          ]}
+        >
+          <View style={styles.sheetHandleWrap}>
+            <View
+              style={[
+                styles.sheetHandle,
+                {
+                  backgroundColor: isDark
+                    ? "rgba(255,255,255,0.18)"
+                    : "rgba(0,0,0,0.15)",
+                },
+              ]}
+            />
+          </View>
+
+          <View style={styles.alertBody}>
+            <View
+              style={[
+                styles.alertIconWrap,
+                {
+                  backgroundColor: danger
+                    ? "rgba(255,0,0,0.1)"
+                    : isDark
+                      ? "rgba(255,255,255,0.08)"
+                      : "rgba(0,0,0,0.05)",
+                },
+              ]}
+            >
+              {icon}
+            </View>
+
+            <AppText
+              size={19}
+              weight="bold"
+              color={theme.text}
+              style={{ textAlign: "center", marginTop: 14 }}
+            >
+              {title}
+            </AppText>
+
+            <AppText
+              size={14}
+              color={theme.gray}
+              style={{
+                textAlign: "center",
+                marginTop: 8,
+                lineHeight: 20,
+                paddingHorizontal: 8,
+              }}
+            >
+              {message}
+            </AppText>
+
+            <View
+              style={{
+                flexDirection: "row",
+                gap: 12,
+                marginTop: 24,
+                width: "100%",
+              }}
+            >
+              <Pressable
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.cancelButton,
+                  {
+                    flex: 1,
+                    backgroundColor: tbg(cancelBg, "cancelBg"),
+                  },
+                  pressed && { opacity: 0.7 },
+                ]}
+              >
+                <AppText size={15} weight="medium" color={theme.text}>
+                  {cancelLabel}
+                </AppText>
+              </Pressable>
+
+              <Pressable
+                onPress={onConfirm}
+                style={({ pressed }) => [
+                  styles.saveButton,
+                  {
+                    flex: 1,
+                    backgroundColor: danger ? ACCENT : theme.primary,
+                  },
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <AppText size={15} weight="medium" color={tc("#FFFFFF")}>
+                  {confirmLabel}
+                </AppText>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
-};
+}
 
 // ────────────────────────────────────────────────
 // Menu row
@@ -192,44 +292,47 @@ function MenuItem({
   icon,
   label,
   description,
-  isLast,
   onPress,
   rightElement,
 }: MenuItemProps) {
   const { theme, isDark } = useTheme();
-  const borderColor = isDark ? "rgba(255,255,255,0.06)" : "rgba(20,19,15,0.06)";
 
   return (
-    <TouchableOpacity
-      activeOpacity={onPress ? 0.7 : 1}
+    <Pressable
       onPress={onPress}
       disabled={!onPress}
-      style={[
+      style={({ pressed }) => [
         styles.menuRow,
-        !isLast && {
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: borderColor,
-        },
+        pressed && onPress && { opacity: 0.7 },
       ]}
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={label}
     >
-      <View style={styles.menuIconWrap}>{icon}</View>
-
-      <View style={{ marginLeft: 12, flex: 1 }}>
-        <AppText size={15} weight="600" color={theme.text}>
+      <View
+        style={[
+          styles.menuIconWrap,
+          {
+            backgroundColor: isDark
+              ? "rgba(255,255,255,0.06)"
+              : "rgba(0,0,0,0.04)",
+          },
+        ]}
+      >
+        {icon}
+      </View>
+      <View style={{ marginLeft: 14, flex: 1 }}>
+        <AppText size={15} weight="medium" color={theme.text}>
           {label}
         </AppText>
         {!!description && (
-          <AppText size={12} color={theme.gray} style={{ marginTop: 2 }}>
+          <AppText size={12.5} color={theme.gray} style={{ marginTop: 2 }}>
             {description}
           </AppText>
         )}
       </View>
-
       {rightElement ??
         (onPress && <ChevronRight size={18} color={theme.gray} />)}
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
@@ -240,179 +343,28 @@ function SectionCard({
   title: string;
   children?: React.ReactNode;
 }) {
-  const { theme, isDark } = useTheme();
-  const cardBg = isDark ? "rgba(255,255,255,0.05)" : "#FFFFFF";
-  const cardBorder = isDark ? "rgba(255,255,255,0.08)" : "rgba(20,19,15,0.07)";
+  const { isDark } = useTheme();
+  const cardBg = isDark ? "#141416" : "#FFFFFF";
   const sectionLabelColor = isDark
-    ? "rgba(255,255,255,0.48)"
+    ? "rgba(255,255,255,0.5)"
     : "rgba(0,0,0,0.45)";
 
   return (
-    <View style={{ marginBottom: 26 }}>
+    <FadeInUp style={{ marginBottom: 22 }}>
       <AppText
         size={11}
         weight="bold"
-        color={sectionLabelColor}
-        style={[styles.sectionLabel, styles.monoText]}
+        color={tc(sectionLabelColor)}
+        style={styles.sectionLabel}
       >
         {title}
       </AppText>
       <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: cardBg, borderColor: cardBorder },
-        ]}
+        style={[styles.sectionCard, { backgroundColor: tbg(cardBg, "cardBg") }]}
       >
         {children}
       </View>
-    </View>
-  );
-}
-
-// Delivery Stats
-function DeliveryStatsCard({ stats }: { stats: any }) {
-  const { theme, isDark } = useTheme();
-  const cardBg = isDark ? "rgba(255,255,255,0.05)" : "#FFFFFF";
-  const cardBorder = isDark ? "rgba(255,255,255,0.08)" : "rgba(20,19,15,0.07)";
-
-  return (
-    <View style={{ marginBottom: 26 }}>
-      <AppText
-        size={11}
-        weight="bold"
-        color={isDark ? "rgba(255,255,255,0.48)" : "rgba(0,0,0,0.45)"}
-        style={[styles.sectionLabel, styles.monoText]}
-      >
-        DELIVERY STATS
-      </AppText>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: cardBg, borderColor: cardBorder, padding: 20 },
-        ]}
-      >
-        <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
-          <View style={{ alignItems: "center", flex: 1 }}>
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-            >
-              <Calendar size={20} color={ACCENT} />
-              <AppText size={13} weight="600" color={theme.gray}>
-                THIS MONTH
-              </AppText>
-            </View>
-            <AppText
-              size={32}
-              weight="bold"
-              color={theme.text}
-              style={{ marginVertical: 6 }}
-            >
-              {stats?.monthlyDeliveries || 0}
-            </AppText>
-            <AppText size={14} color={ACCENT}>
-              Deliveries
-            </AppText>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 4,
-                marginTop: 4,
-              }}
-            >
-              <AppText size={20} weight="medium" color={ACCENT}>
-                ₦{(stats?.monthlyAmount || 0).toLocaleString()}
-              </AppText>
-            </View>
-          </View>
-
-          <View
-            style={{
-              width: 1,
-              backgroundColor: isDark
-                ? "rgba(255,255,255,0.15)"
-                : "rgba(0,0,0,0.1)",
-            }}
-          />
-
-          <View style={{ alignItems: "center", flex: 1 }}>
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-            >
-              <Calendar size={20} color={ACCENT} />
-              <AppText size={13} weight="medium" color={theme.gray}>
-                THIS YEAR
-              </AppText>
-            </View>
-            <AppText
-              size={32}
-              weight="bold"
-              color={theme.text}
-              style={{ marginVertical: 6 }}
-            >
-              {stats?.yearlyDeliveries || 0}
-            </AppText>
-            <AppText size={14} color={ACCENT}>
-              Deliveries
-            </AppText>
-          </View>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-// Delivery Stats Shimmer
-function DeliveryStatsShimmer() {
-  const { isDark } = useTheme();
-  const ShimmerComp = isDark ? ShimmerDark : Shimmer;
-
-  return (
-    <View style={{ marginBottom: 26 }}>
-      <AppText
-        size={11}
-        weight="bold"
-        color={isDark ? "rgba(255,255,255,0.48)" : "rgba(0,0,0,0.45)"}
-        style={[styles.sectionLabel, styles.monoText]}
-      >
-        DELIVERY STATS
-      </AppText>
-      <View style={[styles.sectionCard, { padding: 20 }]}>
-        <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
-          <View style={{ alignItems: "center", flex: 1 }}>
-            <ShimmerComp width={100} height={20} />
-            <ShimmerComp
-              width={80}
-              height={48}
-              borderRadius={12}
-              style={{ marginVertical: 8 }}
-            />
-            <ShimmerComp width={90} height={18} />
-            <ShimmerComp width={110} height={22} style={{ marginTop: 8 }} />
-          </View>
-
-          <View
-            style={{
-              width: 1,
-              backgroundColor: isDark
-                ? "rgba(255,255,255,0.15)"
-                : "rgba(0,0,0,0.1)",
-            }}
-          />
-
-          <View style={{ alignItems: "center", flex: 1 }}>
-            <ShimmerComp width={90} height={20} />
-            <ShimmerComp
-              width={80}
-              height={48}
-              borderRadius={12}
-              style={{ marginVertical: 8 }}
-            />
-            <ShimmerComp width={90} height={18} />
-          </View>
-        </View>
-      </View>
-    </View>
+    </FadeInUp>
   );
 }
 
@@ -435,6 +387,7 @@ function EditProfileModal({
   loading: boolean;
 }) {
   const { theme, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const [firstName, setFirstName] = useState(currentFirstName);
   const [lastName, setLastName] = useState(currentLastName);
 
@@ -452,9 +405,10 @@ function EditProfileModal({
     onSave(firstName.trim(), lastName.trim());
   };
 
-  const cardBg = isDark ? "#141416" : "#FFFFFF";
-  const inputBg = isDark ? "rgba(255,255,255,0.05)" : "#F7F7F8";
-  const inputBorder = isDark ? "rgba(255,255,255,0.1)" : "rgba(20,19,15,0.08)";
+  const sheetBg = isDark ? "#141416" : "#FFFFFF";
+  const inputBg = isDark ? "rgba(255,255,255,0.06)" : "#F4F4F6";
+  const cancelBg = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
+  const labelColor = isDark ? "rgba(255,255,255,0.55)" : "rgba(0,0,0,0.5)";
 
   return (
     <Modal
@@ -468,75 +422,90 @@ function EditProfileModal({
         style={{ flex: 1 }}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: cardBg }]}>
-            <View style={styles.modalInkHeader}>
+          <BlurView
+            intensity={35}
+            tint={isDark ? "dark" : "light"}
+            style={StyleSheet.absoluteFill}
+          />
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => !loading && onClose()}
+          />
+          <View
+            style={[
+              styles.modalContent,
+              {
+                backgroundColor: tbg(sheetBg, "sheetBg"),
+                paddingBottom: Math.max(insets.bottom + 16, 28),
+              },
+            ]}
+          >
+            <View style={styles.sheetHandleWrap}>
               <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-              >
-                <Edit3 size={18} color={ACCENT} />
-                <AppText
-                  size={12}
-                  weight="bold"
-                  color="#FFFFFF"
-                  style={[styles.monoText, { letterSpacing: 1.5 }]}
-                >
-                  EDIT PROFILE
-                </AppText>
-              </View>
+                style={[
+                  styles.sheetHandle,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255,255,255,0.18)"
+                      : "rgba(0,0,0,0.15)",
+                  },
+                ]}
+              />
+            </View>
 
-              <TouchableOpacity
+            <View style={styles.modalHeader}>
+              <AppText size={18} weight="bold" color={theme.text}>
+                Edit Profile
+              </AppText>
+              <Pressable
                 onPress={onClose}
                 disabled={loading}
-                style={styles.modalCloseBtn}
+                style={[
+                  styles.modalCloseBtn,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255,255,255,0.08)"
+                      : "rgba(0,0,0,0.06)",
+                  },
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Close"
               >
-                <X size={16} color="#FFFFFF" />
-              </TouchableOpacity>
+                <X size={16} color={theme.text} />
+              </Pressable>
             </View>
 
-            <View style={[styles.modalPerforationRow, {}]}>
-              {Array.from({ length: 20 }).map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.perfHole,
-                    {
-                      backgroundColor:
-                        cardBg === "#FFFFFF" ? "#F8F8FA" : "#0B0B0D",
-                      marginTop: 10,
-                    },
-                  ]}
-                />
-              ))}
-            </View>
-
-            <View style={{ padding: 22, gap: 20 }}>
+            <View style={{ paddingHorizontal: 22, paddingTop: 12, gap: 18 }}>
               <View>
                 <AppText
-                  size={11}
-                  weight="bold"
-                  color={isDark ? "rgba(255,255,255,0.48)" : "rgba(0,0,0,0.45)"}
-                  style={[
-                    styles.monoText,
-                    { letterSpacing: 1.2, marginBottom: 8 },
-                  ]}
+                  size={12}
+                  weight="medium"
+                  color={tc(labelColor)}
+                  style={{ marginBottom: 8 }}
                 >
-                  FIRST NAME
+                  First Name
                 </AppText>
                 <View
                   style={[
                     styles.inputContainer,
-                    { backgroundColor: inputBg, borderColor: inputBorder },
+                    { backgroundColor: theme.background },
                   ]}
                 >
-                  <User size={18} color={ACCENT} style={{ marginRight: 10 }} />
+                  <User
+                    size={17}
+                    color={theme.gray}
+                    style={{ marginRight: 10 }}
+                  />
                   <TextInput
                     value={firstName}
                     onChangeText={setFirstName}
                     style={[
                       styles.input,
-                      { color: theme.text, fontFamily: BODY_FONT },
+                      {
+                        color: theme.text,
+                        fontFamily: BODY_FONT,
+                        letterSpacing: 0,
+                      },
                     ]}
                     placeholder="Enter first name"
                     placeholderTextColor={theme.gray}
@@ -548,29 +517,34 @@ function EditProfileModal({
 
               <View>
                 <AppText
-                  size={11}
-                  weight="bold"
-                  color={isDark ? "rgba(255,255,255,0.48)" : "rgba(0,0,0,0.45)"}
-                  style={[
-                    styles.monoText,
-                    { letterSpacing: 1.2, marginBottom: 8 },
-                  ]}
+                  size={12}
+                  weight="medium"
+                  color={tc(labelColor)}
+                  style={{ marginBottom: 8 }}
                 >
-                  LAST NAME
+                  Last Name
                 </AppText>
                 <View
                   style={[
                     styles.inputContainer,
-                    { backgroundColor: inputBg, borderColor: inputBorder },
+                    { backgroundColor: theme.background },
                   ]}
                 >
-                  <User size={18} color={ACCENT} style={{ marginRight: 10 }} />
+                  <User
+                    size={17}
+                    color={theme.gray}
+                    style={{ marginRight: 10 }}
+                  />
                   <TextInput
                     value={lastName}
                     onChangeText={setLastName}
                     style={[
                       styles.input,
-                      { color: theme.text, fontFamily: BODY_FONT },
+                      {
+                        color: theme.text,
+                        fontFamily: BODY_FONT,
+                        letterSpacing: 0,
+                      },
                     ]}
                     placeholder="Enter last name"
                     placeholderTextColor={theme.gray}
@@ -581,33 +555,25 @@ function EditProfileModal({
                 </View>
               </View>
 
-              <View style={{ flexDirection: "row", gap: 12, marginTop: 6 }}>
-                <TouchableOpacity
+              <View style={{ flexDirection: "row", gap: 12, marginTop: 8 }}>
+                <Pressable
                   onPress={onClose}
                   disabled={loading}
                   style={[
                     styles.cancelButton,
-                    {
-                      borderColor: isDark
-                        ? "rgba(255,255,255,0.16)"
-                        : "rgba(20,19,15,0.14)",
-                      backgroundColor: isDark
-                        ? "rgba(255,255,255,0.04)"
-                        : "rgba(20,19,15,0.03)",
-                    },
+                    { backgroundColor: tbg(cancelBg, "cancelBg") },
                   ]}
                 >
                   <AppText
                     size={15}
-                    weight="600"
+                    weight="medium"
                     color={theme.text}
                     style={{ fontFamily: BODY_FONT }}
                   >
                     Cancel
                   </AppText>
-                </TouchableOpacity>
-
-                <TouchableOpacity
+                </Pressable>
+                <Pressable
                   onPress={handleSave}
                   disabled={!canSave}
                   style={[
@@ -617,13 +583,13 @@ function EditProfileModal({
                 >
                   <AppText
                     size={15}
-                    weight="600"
-                    color="#FFFFFF"
+                    weight="medium"
+                    color={tc("#FFFFFF")}
                     style={{ fontFamily: BODY_FONT }}
                   >
                     {loading ? "Saving..." : "Save Changes"}
                   </AppText>
-                </TouchableOpacity>
+                </Pressable>
               </View>
             </View>
           </View>
@@ -639,67 +605,50 @@ function EditProfileModal({
 export default function ProfilePage() {
   const { theme, isDark } = useTheme();
   const router = useRouter();
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
   const insets = useSafeAreaInsets();
-
   const [profile, setProfile] = useState<any>(null);
-  const [deliveryStats, setDeliveryStats] = useState<any>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
-  const [loadingStats, setLoadingStats] = useState(true);
-
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarProgress, setAvatarProgress] = useState(0);
   const [showEditModal, setShowEditModal] = useState(false);
   const [updatingProfile, setUpdatingProfile] = useState(false);
-
   const [pushEnabled, setPushEnabled] = useState(false);
   const [notifBusy, setNotifBusy] = useState(false);
-
   const [showDisableNotifPrompt, setShowDisableNotifPrompt] = useState(false);
   const [showBlockedNotifPrompt, setShowBlockedNotifPrompt] = useState(false);
 
   useEffect(() => {
-    const fetchData = async () => {
-      setLoadingProfile(true);
-      setLoadingStats(true);
+    const loadCachedData = async () => {
       try {
-        const profileRes = await dispatch(getUserProfile() as any).unwrap();
-        setProfile(profileRes);
-
-        const ridesRes = await dispatch(getRidesForCustomer() as any).unwrap();
-        const ridesData = ridesRes?.rides || ridesRes || [];
-
-        const now = new Date();
-        const currentYear = now.getFullYear();
-        const currentMonth = now.getMonth();
-
-        let monthlyDeliveries = 0;
-        let monthlyAmount = 0;
-        let yearlyDeliveries = 0;
-
-        ridesData.forEach((ride: any) => {
-          const rideDate = new Date(ride.createdAt);
-          if (rideDate.getFullYear() === currentYear) {
-            yearlyDeliveries++;
-            if (rideDate.getMonth() === currentMonth) {
-              monthlyDeliveries++;
-              monthlyAmount += ride.totalPrice || 0;
-            }
-          }
-        });
-
-        setDeliveryStats({
-          monthlyDeliveries,
-          monthlyAmount,
-          yearlyDeliveries,
-        });
-      } catch (error) {
-        console.error("Failed to fetch data:", error);
-      } finally {
-        setLoadingProfile(false);
-        setLoadingStats(false);
+        const cachedProfile = await AsyncStorage.getItem(PROFILE_CACHE_KEY);
+        if (cachedProfile) {
+          setProfile(JSON.parse(cachedProfile));
+          setLoadingProfile(false);
+        }
+      } catch (e) {
+        console.error("Failed to load cache:", e);
       }
     };
 
-    fetchData();
+    const fetchData = async () => {
+      try {
+        const profileRes = await dispatch(getUserProfile() as any).unwrap();
+        setProfile(profileRes);
+        await AsyncStorage.setItem(
+          PROFILE_CACHE_KEY,
+          JSON.stringify(profileRes),
+        );
+      } catch (error) {
+        console.error("Failed to fetch data silently:", error);
+      } finally {
+        setLoadingProfile(false);
+      }
+    };
+
+    loadCachedData().then(() => {
+      fetchData();
+    });
   }, [dispatch]);
 
   useEffect(() => {
@@ -755,10 +704,14 @@ export default function ProfilePage() {
     setUpdatingProfile(true);
     try {
       await dispatch(
-        updateUserProfile({ firstName, lastName }) as any
+        updateUserProfile({ firstName, lastName }) as any,
       ).unwrap();
       const updatedProfile = await dispatch(getUserProfile() as any).unwrap();
       setProfile(updatedProfile);
+      await AsyncStorage.setItem(
+        PROFILE_CACHE_KEY,
+        JSON.stringify(updatedProfile),
+      );
       setShowEditModal(false);
       Keyboard.dismiss();
     } catch (error) {
@@ -769,207 +722,306 @@ export default function ProfilePage() {
   };
 
   const goBack = () => router.back();
+  const toast = useToast();
+  const applyProfile = useApplyProfile();
+  const reduxProfile = useAppSelector(selectUserProfile);
 
-  const displayName =
-    capitalize(profile?.firstName) ||
-    capitalize(profile?.lastName) ||
-    "Your Profile";
+  useEffect(() => {
+    if (reduxProfile)
+      setProfile((p: any) => ({ ...(p || {}), ...reduxProfile }));
+  }, [reduxProfile]);
+
+  const changeAvatar = async () => {
+    if (avatarBusy) return;
+    const img = await pickImage({
+      title: "Profile photo",
+      message: "Choose a clear photo of your face.",
+      square: true,
+    });
+    if (!img) return;
+    const previous = profile?.imageUrl;
+    setProfile((p: any) => ({ ...p, imageUrl: img.uri }));
+    setAvatarBusy(true);
+    setAvatarProgress(0);
+    try {
+      const url = await accountApi.uploadAvatar(img, setAvatarProgress);
+      setProfile((p: any) => ({ ...p, imageUrl: url }));
+      await applyProfile({ imageUrl: url });
+      toast.addToast("Your new photo is live.", "success", "Photo updated");
+    } catch (e: any) {
+      setProfile((p: any) => ({ ...p, imageUrl: previous }));
+      toast.addToast(
+        e?.message || "Couldn't upload your photo.",
+        "error",
+        "Upload failed",
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const fullName = [
+    capitalize(profile?.firstName),
+    capitalize(profile?.lastName),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const displayName = fullName || "Your Profile";
   const displayEmail = profile?.email || "";
+  const walletBalance = Number(profile?.walletBalance || 0).toLocaleString();
+
+  const surfaceBg = isDark ? "#141416" : "#FFFFFF";
 
   return (
-    <View
-      style={[
-        styles.container,
-        { backgroundColor: isDark ? "#0B0B0D" : "#F8F8FA" },
-      ]}
-    >
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar
         translucent
         backgroundColor="transparent"
-        barStyle="light-content"
+        barStyle={isDark ? "light-content" : "dark-content"}
       />
 
-      <View
-        style={[
-          styles.header,
-          { paddingTop: insets.top + 16, paddingBottom: 26 },
+      {/* Top Navigation Bar */}
+      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+        <GlassBackButton style={styles.iconButton} onPress={goBack} />
+
+        <AppText size={16} weight="bold" color={theme.text}>
+          Profile
+        </AppText>
+
+        <Pressable
+          onPress={() => setShowEditModal(true)}
+          style={[
+            styles.iconButton,
+            {
+              backgroundColor: isDark
+                ? "rgba(255,255,255,0.06)"
+                : "rgba(0,0,0,0.05)",
+            },
+          ]}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Edit profile"
+        >
+          <Edit3 size={18} color={theme.text} />
+        </Pressable>
+      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: insets.bottom + 40 },
         ]}
       >
-        <TouchableOpacity
-          onPress={goBack}
-          style={[styles.backButton, { top: insets.top + 4 }]}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <ArrowLeft size={26} color="#FFFFFF" />
-        </TouchableOpacity>
-
-        <View style={styles.identityRow}>
+        {/* Centered Profile Hero */}
+        <View style={styles.heroSection}>
           <View style={styles.avatarRing}>
-            {loadingProfile ? (
-              <Shimmer
-                width={64}
-                height={64}
-                borderRadius={32}
-                style={{ backgroundColor: "#ffffff12" }}
-              />
-              
+            {loadingProfile && !profile ? (
+              <Shimmer width={88} height={88} borderRadius={44} />
             ) : (
               <>
-                <Image
-                  source={
-                    profile?.avatarUrl
-                      ? { uri: profile.avatarUrl }
-                      : DEFAULT_AVATAR
-                  }
-                  style={styles.avatarImg}
-                />
-                <TouchableOpacity
-                  style={styles.editBadge}
-                  onPress={() => setShowEditModal(true)}
+                <Pressable
+                  onPress={changeAvatar}
+                  style={{ width: "100%", height: "100%" }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Change profile photo"
                 >
-                  <Pencil size={12} color="#fff" />
-                </TouchableOpacity>
+                  <Image
+                    source={
+                      profile?.imageUrl
+                        ? { uri: profile.imageUrl }
+                        : DEFAULT_AVATAR
+                    }
+                    style={styles.avatarImg}
+                    cachePolicy="memory-disk"
+                    transition={200}
+                  />
+                  {avatarBusy && (
+                    <View style={styles.avatarBusy}>
+                      <ActivityIndicator color={tc("#FFFFFF")} size="small" />
+                      <AppText
+                        size={10}
+                        color={tc("#FFFFFF")}
+                        style={{ marginTop: 2 }}
+                      >
+                        {Math.round(avatarProgress * 100)}%
+                      </AppText>
+                    </View>
+                  )}
+                </Pressable>
+                <Pressable
+                  style={styles.editBadge}
+                  onPress={changeAvatar}
+                  hitSlop={8}
+                  accessibilityLabel="Change profile photo"
+                >
+                  <Camera size={13} color={tc("#FFFFFF")} />
+                </Pressable>
               </>
             )}
           </View>
 
-          <View style={{ marginLeft: 14, flex: 1 }}>
-            {loadingProfile ? (
-              <>
-                <Shimmer
-                  width={180}
-                  height={26}
-                  borderRadius={6}
-                  style={{ backgroundColor: "#ffffff12" }}
-                />
-                <Shimmer
-                  width={140}
-                  height={16}
-                  borderRadius={4}
-                  style={{ marginTop: 8, backgroundColor: "#ffffff12" }}
-                />
-              </>
-            ) : (
-              <>
-                <AppText size={19} weight="bold" color="#FFFFFF">
-                  {displayName}
-                </AppText>
-                {!!displayEmail && (
-                  <AppText
-                    size={12.5}
-                    color="rgba(255,255,255,0.6)"
-                    style={styles.monoText}
-                  >
-                    {displayEmail}
-                  </AppText>
-                )}
-              </>
-            )}
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.perforationRow}>
-        {Array.from({ length: 16 }).map((_, i) => (
-          <View
-            key={i}
-            style={[
-              styles.perfHole,
-              {
-                marginTop: 11,
-              },
-            ]}
-          />
-        ))}
-      </View>
-
-      <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
-        <View style={styles.body}>
-          <SectionCard title="ACCOUNT">
-            {loadingProfile ? (
-              <>
-                <View style={styles.menuRow}>
-                  <Shimmer width={34} height={34} borderRadius={8} />
-                  <View style={{ marginLeft: 12, flex: 1 }}>
-                    <Shimmer width={140} height={18} />
-                    <Shimmer width={100} height={14} style={{ marginTop: 4 }} />
-                  </View>
-                </View>
-                <View style={styles.menuRow}>
-                  <Shimmer width={34} height={34} borderRadius={8} />
-                  <View style={{ marginLeft: 12, flex: 1 }}>
-                    <Shimmer width={160} height={18} />
-                    <Shimmer width={110} height={14} style={{ marginTop: 4 }} />
-                  </View>
-                </View>
-              </>
-            ) : (
-              <>
-                <MenuItem
-                  icon={<UserIcon size={18} color="#555" />}
-                  label="Edit Profile"
-                  description="Change your name"
-                  onPress={() => setShowEditModal(true)}
-                />
-                <MenuItem
-                  icon={<Bell size={18} color="#555" />}
-                  label="Push Notifications"
-                  description={
-                    pushEnabled ? "On for this device" : "Off for this device"
-                  }
-                  isLast
-                  rightElement={
-                    <Switch
-                      value={pushEnabled}
-                      onValueChange={onTogglePush}
-                      disabled={notifBusy}
-                      trackColor={{ false: "#D1D1D6", true: ACCENT }}
-                      thumbColor="#fff"
-                    />
-                  }
-                />
-              </>
-            )}
-          </SectionCard>
-
-          {loadingStats ? (
-            <DeliveryStatsShimmer />
+          {loadingProfile && !profile ? (
+            <View style={{ alignItems: "center", marginTop: 14, gap: 8 }}>
+              <Shimmer width={160} height={22} borderRadius={6} />
+              <Shimmer width={190} height={14} borderRadius={4} />
+            </View>
           ) : (
-            <DeliveryStatsCard stats={deliveryStats} />
+            <View style={{ alignItems: "center", marginTop: 14 }}>
+              <AppText size={21} weight="bold" color={theme.text}>
+                {displayName}
+              </AppText>
+              {!!displayEmail && (
+                <AppText
+                  size={13.5}
+                  color={theme.gray}
+                  style={{ marginTop: 3 }}
+                >
+                  {displayEmail}
+                </AppText>
+              )}
+            </View>
           )}
-
-          <SectionCard title="SUPPORT">
-            <MenuItem
-              icon={<ShieldCheck size={18} color="#555" />}
-              label="Privacy Policy"
-              onPress={() =>
-                Linking.openURL(`${WEB_BASE_URL}/app/privacy-policy`)
-              }
-            />
-            <MenuItem
-              icon={<FileText size={18} color="#555" />}
-              label="Terms of Service"
-              onPress={() =>
-                Linking.openURL(`${WEB_BASE_URL}/app/terms-of-use`)
-              }
-            />
-            <MenuItem
-              icon={<FileText size={18} color="#555" />}
-              label="FAQs"
-              onPress={() =>
-                Linking.openURL("https://www.pickars.com/app/faqs")
-              }
-            />
-            <MenuItem
-              icon={<FileText size={18} color="#555" />}
-              label="Help Center"
-              isLast
-              onPress={() =>
-                Linking.openURL("https://www.pickars.com/app/help-center")
-              }
-            />
-          </SectionCard>
         </View>
+
+        {/* Highlighted Wallet Card */}
+        {!(loadingProfile && !profile) && (
+          <Pressable
+            onPress={() => router.push("/(sidebar)/wallet")}
+            style={({ pressed }) => [
+              styles.walletBanner,
+              { backgroundColor: tbg(surfaceBg, "surfaceBg") },
+              pressed && { opacity: 0.8 },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Pickars Coins"
+          >
+            <View style={styles.walletIconWrap}>
+              <Wallet size={20} color={tc(ACCENT)} />
+            </View>
+            <View style={{ flex: 1, marginLeft: 14 }}>
+              <AppText size={12} color={theme.gray}>
+                Pickars Coins
+              </AppText>
+              <AppText
+                size={18}
+                weight="bold"
+                color={theme.text}
+                style={{ marginTop: 1 }}
+              >
+                ₦{walletBalance}
+              </AppText>
+              <AppText size={11.5} color={theme.gray} style={{ marginTop: 2 }}>
+                ₦100 back per delivery
+              </AppText>
+            </View>
+            <ChevronRight size={18} color={theme.gray} />
+          </Pressable>
+        )}
+
+        {/* Account Section */}
+        <SectionCard title="ACCOUNT">
+          {loadingProfile && !profile ? (
+            <>
+              <View style={styles.menuRow}>
+                <Shimmer width={36} height={36} borderRadius={10} />
+                <View style={{ marginLeft: 14, flex: 1 }}>
+                  <Shimmer width={140} height={16} />
+                  <Shimmer width={100} height={12} style={{ marginTop: 6 }} />
+                </View>
+              </View>
+              <View style={styles.menuRow}>
+                <Shimmer width={36} height={36} borderRadius={10} />
+                <View style={{ marginLeft: 14, flex: 1 }}>
+                  <Shimmer width={160} height={16} />
+                  <Shimmer width={110} height={12} style={{ marginTop: 6 }} />
+                </View>
+              </View>
+            </>
+          ) : (
+            <>
+              <MenuItem
+                icon={<UserIcon size={18} color={theme.textSecondary} />}
+                label="Edit Profile"
+                description="Change your name"
+                onPress={() => setShowEditModal(true)}
+              />
+              <MenuItem
+                icon={<Mail size={18} color={theme.textSecondary} />}
+                label="Email address"
+                description={profile?.email || "Add an email"}
+                onPress={() =>
+                  router.push({
+                    pathname: "/(sidebar)/change_contact",
+                    params: { kind: "email" },
+                  })
+                }
+              />
+              <MenuItem
+                icon={<Phone size={18} color={theme.textSecondary} />}
+                label="Phone number"
+                description={
+                  `${profile?.countryCode || ""} ${profile?.phoneNumber || ""}`.trim() ||
+                  "Add a number"
+                }
+                onPress={() =>
+                  router.push({
+                    pathname: "/(sidebar)/change_contact",
+                    params: { kind: "phone" },
+                  })
+                }
+              />
+              <MenuItem
+                icon={<SettingsIcon size={18} color={theme.textSecondary} />}
+                label="Settings"
+                description="Theme, promotional emails and more"
+                onPress={() => router.push("/(sidebar)/settings")}
+              />
+              <MenuItem
+                icon={<Bell size={18} color={theme.textSecondary} />}
+                label="Push Notifications"
+                description={
+                  pushEnabled ? "On for this device" : "Off for this device"
+                }
+                isLast
+                rightElement={
+                  <Switch
+                    value={pushEnabled}
+                    onValueChange={onTogglePush}
+                    disabled={notifBusy}
+                    trackColor={{
+                      false: theme.switchTrackOff,
+                      true: theme.primary,
+                    }}
+                    thumbColor="#fff"
+                  />
+                }
+              />
+            </>
+          )}
+        </SectionCard>
+
+        {/* Support Section */}
+        <SectionCard title="SUPPORT">
+          <MenuItem
+            icon={<ShieldCheck size={18} color={theme.textSecondary} />}
+            label="Privacy Policy"
+            onPress={() =>
+              Linking.openURL(`${WEB_BASE_URL}/app/privacy-policy`)
+            }
+          />
+          <MenuItem
+            icon={<FileText size={18} color={theme.textSecondary} />}
+            label="Terms of Service"
+            onPress={() => Linking.openURL(`${WEB_BASE_URL}/app/terms-of-use`)}
+          />
+          <MenuItem
+            icon={<FileText size={18} color={theme.textSecondary} />}
+            label="FAQs"
+            isLast
+            onPress={() => Linking.openURL("https://www.pickars.com/app/faqs")}
+          />
+        </SectionCard>
       </ScrollView>
 
       <EditProfileModal
@@ -981,23 +1033,24 @@ export default function ProfilePage() {
         loading={updatingProfile}
       />
 
-      <BottomPrompt
+      <ConfirmBottomModal
         visible={showDisableNotifPrompt}
-        onRequestClose={() => setShowDisableNotifPrompt(false)}
-        eyebrow="THIS DEVICE ONLY"
+        onClose={() => setShowDisableNotifPrompt(false)}
+        icon={<BellOff size={22} color={tc(ACCENT)} />}
         title="Turn off notifications?"
-        message="You won't get delivery updates..."
+        message="You won't receive live delivery updates or rider alerts on this device."
         confirmLabel="Turn off"
         cancelLabel="Keep on"
         danger
         onConfirm={disablePush}
       />
-      <BottomPrompt
+
+      <ConfirmBottomModal
         visible={showBlockedNotifPrompt}
-        onRequestClose={() => setShowBlockedNotifPrompt(false)}
-        eyebrow="PERMISSION NEEDED"
+        onClose={() => setShowBlockedNotifPrompt(false)}
+        icon={<Bell size={22} color={theme.text} />}
         title="Notifications blocked"
-        message="Enable in device Settings."
+        message="Enable notifications for Pickars in your device settings to get delivery updates."
         confirmLabel="Open Settings"
         cancelLabel="Not now"
         onConfirm={() => {
@@ -1009,135 +1062,168 @@ export default function ProfilePage() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedSheet({
   container: { flex: 1 },
-  header: { backgroundColor: INK, paddingHorizontal: 20, position: "relative" },
-  backButton: {
-    position: "absolute",
-    left: 16,
-    padding: 8,
-    zIndex: 10,
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 18,
+    paddingBottom: 12,
   },
-  identityRow: { flexDirection: "row", alignItems: "center", marginTop: 32 },
-  avatarRing: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 1.5,
-    borderColor: ACCENT,
-    padding: 2,
+  iconButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarImg: { width: "100%", height: "100%", borderRadius: 28 },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+  },
+  heroSection: {
+    alignItems: "center",
+    marginBottom: 24,
+  },
+  avatarRing: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  avatarImg: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 44,
+  },
+  avatarBusy: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   editBadge: {
     position: "absolute",
-    bottom: -2,
-    right: -2,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    bottom: 0,
+    right: 0,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: ACCENT,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 2,
-    borderColor: INK,
   },
-  perforationRow: {
+  walletBanner: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 8,
-    height: 14,
-    marginTop: 0,
-    backgroundColor: INK,
+    alignItems: "center",
+    padding: 16,
+    borderRadius: RADIUS.lg,
+    marginBottom: 24,
   },
-  perfHole: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: "#0B0B0D",
+  walletIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: RADIUS.md,
+    backgroundColor: "rgba(255,0,0,0.1)",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  monoText: { fontFamily: MONO },
-  body: { paddingHorizontal: 18, paddingTop: 28, paddingBottom: 60 },
-
-  sectionLabel: { letterSpacing: 1.5, marginBottom: 10, paddingHorizontal: 4 },
-  sectionCard: { borderRadius: RADIUS.lg, borderWidth: 0, overflow: "hidden" },
+  sectionLabel: {
+    letterSpacing: 1.2,
+    marginBottom: 8,
+    paddingHorizontal: 4,
+  },
+  sectionCard: {
+    borderRadius: RADIUS.lg,
+    overflow: "hidden",
+  },
   menuRow: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 14,
     paddingVertical: 14,
-    borderRadius: RADIUS.md,
   },
   menuIconWrap: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: RADIUS.sm,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(120,120,128,0.12)",
   },
-
   // Modal Styles
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.65)",
+    backgroundColor: "rgba(0,0,0,0.35)",
     justifyContent: "flex-end",
   },
   modalContent: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    overflow: "hidden",
-    paddingBottom: 24,
   },
-  modalInkHeader: {
-    backgroundColor: INK,
+  sheetHandleWrap: {
+    alignItems: "center",
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+  },
+  modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 16,
+    paddingHorizontal: 22,
+    paddingVertical: 10,
   },
   modalCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
-  modalPerforationRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 8,
-    height: 14,
-    marginTop: -7,
-    backgroundColor: INK,
+  alertBody: {
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    alignItems: "center",
   },
-
+  alertIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   inputContainer: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: 16,
-    borderWidth: 1.5,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 14,
   },
   input: {
     flex: 1,
-    paddingVertical: 15,
-    fontSize: 16,
+    paddingVertical: 14,
+    fontSize: 15.5,
   },
   cancelButton: {
-    paddingVertical: 16,
+    paddingVertical: 15,
     paddingHorizontal: 22,
     borderRadius: RADIUS.pill,
-    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
   saveButton: {
-    paddingVertical: 16,
+    paddingVertical: 15,
     borderRadius: RADIUS.pill,
     backgroundColor: ACCENT,
     alignItems: "center",
