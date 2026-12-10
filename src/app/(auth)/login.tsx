@@ -294,7 +294,7 @@ const LoginScreen = () => {
                   styles.combinedPhoneInput,
                   {
                     backgroundColor: tbg("transparent"),
-                    borderColor: tbd(isDark ? theme.inputBorder : colors.border, "border"),
+                    borderColor: isDark ? theme.inputBorder : tbd(colors.border, "border"),
                   },
                 ]}
               >
@@ -440,7 +440,7 @@ const LoginScreen = () => {
           <View
             style={[
               styles.modalSearchBox,
-              { backgroundColor: tbg("transparent"), borderColor: tbd(colors.border, "border") },
+              { backgroundColor: tbg("transparent"), borderColor: isDark ? theme.inputBorder : tbd(colors.border, "border") },
             ]}
           >
             <Ionicons name="search" size={16} color={theme.gray} />

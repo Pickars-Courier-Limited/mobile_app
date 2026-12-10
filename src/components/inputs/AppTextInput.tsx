@@ -59,7 +59,7 @@ export const AppTextInput: React.FC<AppTextInputProps> = ({
           styles.input,
           {
             backgroundColor: tbg("transparent"),
-            borderColor: tbd(error ? colors.error : colors.border),
+            borderColor: error ? tbd(colors.error) : isDark ? colors.border : tbd(colors.border),
             color: tc(colors.text, "text"),
             fontFamily: fontMap.regular,
             marginTop: 8,

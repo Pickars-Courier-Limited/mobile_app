@@ -248,7 +248,7 @@ export default function EditProfile() {
                 styles.input,
                 {
                   backgroundColor: tbg(inputBg, "inputBg"),
-                  borderColor: tbd(errors.firstName ? ACCENT : inputBorder),
+                  borderColor: errors.firstName ? tbd(ACCENT) : isDark ? inputBorder : tbd(inputBorder),
                   color: theme.text,
                 },
               ]], { letterSpacing: 0 }]}
@@ -286,7 +286,7 @@ export default function EditProfile() {
                 styles.input,
                 {
                   backgroundColor: tbg(inputBg, "inputBg"),
-                  borderColor: tbd(errors.lastName ? ACCENT : inputBorder),
+                  borderColor: errors.lastName ? tbd(ACCENT) : isDark ? inputBorder : tbd(inputBorder),
                   color: theme.text,
                 },
               ]], { letterSpacing: 0 }]}

@@ -567,7 +567,7 @@ const SignupScreen = () => {
                       styles.combinedPhoneInput,
                       {
                         //backgroundColor: colors.surface,
-                        borderColor: tbd(isDark ? theme.inputBorder : colors.border, "border"),
+                        borderColor: isDark ? theme.inputBorder : tbd(colors.border, "border"),
                       },
                     ]}
                   >
@@ -766,7 +766,7 @@ const SignupScreen = () => {
           <View
             style={[
               styles.modalSearchBox,
-              { backgroundColor: tbg(colors.surface, "surface"), borderColor: tbd(colors.border, "border") },
+              { backgroundColor: tbg(colors.surface, "surface"), borderColor: isDark ? theme.inputBorder : tbd(colors.border, "border") },
             ]}
           >
             <Ionicons name="search" size={16} color={theme.gray} />
