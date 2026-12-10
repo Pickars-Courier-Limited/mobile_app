@@ -440,7 +440,7 @@ export const Field = React.forwardRef<
           k.field,
           {
             backgroundColor: theme.background,
-            borderColor: error ? theme.primary : theme.border,
+            borderColor: error ? theme.primary : theme.inputBorder,
           },
         ]}
       >

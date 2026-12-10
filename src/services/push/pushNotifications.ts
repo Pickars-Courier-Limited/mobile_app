@@ -77,12 +77,23 @@ export const registerDeviceAnonymously = async (): Promise<void> => {
   }
 };
 
-/** After login (and on launch while logged in): link the device to the user. */
-export const linkDeviceToUser = async (): Promise<void> => {
+/**
+ * After login (and on launch while logged in): link the device to the user.
+ *
+ * `claim` is true only at sign-in. It makes this phone the account's only
+ * notified device; a launch or token refresh just keeps the token fresh and
+ * never takes notifications back from the phone signed in on last.
+ */
+export const linkDeviceToUser = async ({ claim = false }: { claim?: boolean } = {}): Promise<void> => {
   const token = await getExpoPushToken();
   if (!token) return;
   try {
-    await httpClient.post(ENDPOINTS.push.linkDevice, { token, platform: Platform.OS, ...(await getApnsFields()) });
+    await httpClient.post(ENDPOINTS.push.linkDevice, {
+      token,
+      platform: Platform.OS,
+      claim,
+      ...(await getApnsFields()),
+    });
     console.log("🔗 Push device linked to user");
   } catch (err: any) {
     console.warn("Push device link failed:", err?.message);

@@ -15,6 +15,7 @@
  * The call id is a UUID and doubles as the CallKit UUID / notification id.
  * All traces are prefixed [CallKit], [VoIP] or [Notifee] so you can filter.
  */
+import { getDeviceId } from "@/services/device/deviceInfo";
 import { AppState, Platform } from "react-native";
 import { notificationState } from "@/services/notifications/notificationState";
 import { declineCallViaApi } from "@/services/notifications/declineCall";
@@ -85,8 +86,20 @@ const fromCk = (uuid: string) => {
 
 // ───────────────────────── VoIP token (iOS) ─────────────────────────
 
-export async function syncVoipToken(): Promise<void> {
+/**
+ * A sign-in claimed this phone but PushKit had not produced a token yet: the
+ * first upload afterwards carries the claim instead.
+ */
+let claimPending = false;
+
+/**
+ * Uploads this phone's VoIP token. `claim` is true only at sign-in: calls then
+ * ring this phone alone. Launches and token refreshes never move calls away
+ * from the phone the user signed in on last.
+ */
+export async function syncVoipToken({ claim = false }: { claim?: boolean } = {}): Promise<void> {
   if (Platform.OS !== "ios") return;
+  if (claim) claimPending = true;
   if (!voipToken) {
     logVoip("sync skipped: no VoIP token yet (waiting for PushKit 'register')");
     return;
@@ -101,13 +114,22 @@ export async function syncVoipToken(): Promise<void> {
     const url = `${notificationAppConfig.baseUrl()}/api/v1/notification/devices/${path}`;
     const environment = __DEV__ ? "development" : "production";
     logVoip(`uploading token ${voipToken.slice(0, 12)}… (${environment}) → POST ${url}`);
+    const deviceId = await getDeviceId();
+    const sendClaim = claimPending;
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth}` },
-      body: JSON.stringify({ token: voipToken, environment }),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${auth}`,
+        "X-Device-Id": deviceId,
+      },
+      body: JSON.stringify({ token: voipToken, environment, claim: sendClaim }),
     });
     const body = await res.text();
-    if (res.ok) logVoip(`server saved VoIP token ✅ (${res.status}) ${body}`);
+    if (res.ok) {
+      if (sendClaim) claimPending = false;
+      logVoip(`server saved VoIP token ✅ (${res.status})${sendClaim ? " — calls now ring this phone only" : ""} ${body}`);
+    }
     else warn("[VoIP]", `server rejected VoIP token ❌ (${res.status}) ${body}`);
   } catch (e) {
     warn("[VoIP]", "token upload failed ❌", (e as Error)?.message ?? e);

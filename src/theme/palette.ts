@@ -47,6 +47,8 @@ export const lightTheme = {
   lightGray: "#E5E5E5",
   inputBackground: "#F4F4F4",
   inputPlaceholder: "#737373",
+  /** Text-field outline. */
+  inputBorder: "#E5E5E5",
   newBg: "#FFFFFF",
 };
 
@@ -80,6 +82,7 @@ export const darkTheme: AppTheme = {
   lightGray: "#262626",
   inputBackground: "#121212",
   inputPlaceholder: "#8E8E93",
+  inputBorder: "#FFFFFF45",
   newBg: "#000000",
 };
 

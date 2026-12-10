@@ -42,7 +42,11 @@ import { getErrorMessage } from "@/services/api/errors";
 import { useToast } from "@/contexts/ToastContext";
 import { WEB_BASE_URL } from "@/config/env";
 import { useShakeToReportSetting } from "@/services/diagnostics/shakePrefs";
-import { isSupported as liveActivitiesSupported, useLiveActivitySetting } from "@/services/liveActivity";
+import {
+  isSupported as liveActivitiesSupported,
+  runPreview as runLiveActivityPreview,
+  useLiveActivitySetting,
+} from "@/services/liveActivity";
 import { requestBugReport } from "@/services/diagnostics/bugReportBus";
 
 const DEFAULT_AVATAR = require("../../../assets/images/rider.png");
@@ -72,7 +76,7 @@ export default function SettingsPage() {
   // (Android, iOS < 16.1, or Live Activities switched off for Pickars in iOS
   // Settings) rather than offering a switch that would do nothing.
   const [liveActivities, setLiveActivities] = useLiveActivitySetting();
-  const showLiveActivities = Platform.OS === "ios" && liveActivitiesSupported();
+  const showLiveActivities = (Platform.OS === "ios" || Platform.OS === "android") && liveActivitiesSupported();
 
   const onLiveActivities = (next: boolean) => {
     setLiveActivities(next);
@@ -290,6 +294,12 @@ export default function SettingsPage() {
             }
           />
           <Row
+            icon={ic(Smartphone)}
+            label="Devices"
+            value="Signed in"
+            onPress={() => router.push("/(sidebar)/devices")}
+          />
+          <Row
             icon={ic(Phone)}
             label="Phone number"
             value={phone}
@@ -330,6 +340,24 @@ export default function SettingsPage() {
               label="Live delivery updates"
               description="Follow your delivery on the Lock Screen and Dynamic Island, and get a reminder if you leave a booking unfinished"
               right={<Toggle value={liveActivities} onValueChange={onLiveActivities} />}
+            />
+          )}
+
+          {__DEV__ && showLiveActivities && (
+            <Row
+              icon={ic(LayoutPanelTop)}
+              label="Preview Live Activity (dev)"
+              description="Plays a sample delivery through every stage so the Lock Screen card and Dynamic Island can be checked without a booking"
+              onPress={async () => {
+                const ok = await runLiveActivityPreview();
+                toast.addToast(
+                  ok
+                    ? "Lock the screen or swipe up to watch it run."
+                    : "This build has no widget extension, so there is nothing to show.",
+                  ok ? "success" : "error",
+                  ok ? "Preview started" : "Not available",
+                );
+              }}
             />
           )}
         </Group>

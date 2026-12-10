@@ -294,7 +294,7 @@ const LoginScreen = () => {
                   styles.combinedPhoneInput,
                   {
                     backgroundColor: tbg("transparent"),
-                    borderColor: tbd(colors.border, "border"),
+                    borderColor: tbd(isDark ? theme.inputBorder : colors.border, "border"),
                   },
                 ]}
               >

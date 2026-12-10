@@ -4,12 +4,27 @@ import { getAuthToken, removeAuthToken } from "@/services/storage/authStorage";
 import { isTokenUsable } from "@/utils/jwt";
 import { getDeviceId } from "@/services/device/deviceInfo";
 import { addApiFailure } from "@/services/diagnostics/breadcrumbs";
+import { Platform } from "react-native";
+import * as Device from "expo-device";
+import Constants from "expo-constants";
+
+/** Shown in Settings → Devices ("Ibeneme's iPhone · iPhone 16 Pro"). ASCII only: headers can't carry emoji. */
+const ascii = (v: string | null | undefined) => (v ? v.replace(/[^\x20-\x7E]/g, "").trim().slice(0, 80) : "");
+const DEVICE_HEADERS: Record<string, string> = Object.fromEntries(
+  Object.entries({
+    "X-Device-Platform": Platform.OS,
+    "X-Device-Name": ascii(Device.deviceName),
+    "X-Device-Model": ascii(Device.modelName),
+    "X-App-Version": ascii(Constants.expoConfig?.version),
+  }).filter(([, v]) => !!v)
+);
 
 /** Stable per-install id: the server rate-limits sign in / OTP per device. */
 const withDeviceId = async (config: any) => {
   try {
     const id = await getDeviceId();
     if (id && config.headers) config.headers["X-Device-Id"] = id;
+    if (config.headers) for (const [k, v] of Object.entries(DEVICE_HEADERS)) config.headers[k] = v;
   } catch {
     /* header is optional */
   }

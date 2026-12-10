@@ -423,7 +423,7 @@ const OtpVerificationScreen = () => {
                   style={[
                     styles.otpBox,
                     {
-                      borderColor: tbd("#66666675"),
+                      borderColor: tbd(isDark ? theme.inputBorder : "#66666675"),
                     },
                   ]}
                 >

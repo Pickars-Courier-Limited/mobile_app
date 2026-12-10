@@ -204,9 +204,15 @@ export const reconcile = async (ongoing: any[]): Promise<void> => {
   // cleaned up here.
   if (!isSupported()) return;
   const cards = getRunningActivities().filter((a) => a.kind === "delivery");
-  if (!cards.length) return;
-
   const byId = new Map(ongoing.filter((r) => r?._id).map((r) => [String(r._id), r]));
+
+  // Ongoing rides with no card (app was killed, phone restarted, iOS removed
+  // it): bring the card back. syncFromRide starts one when it's missing.
+  const onScreen = new Set(cards.map((c) => c.orderRef));
+  for (const [rideId, ride] of byId) {
+    if (!onScreen.has(rideId)) await syncFromRide(ride).catch(() => undefined);
+  }
+
   for (const card of cards) {
     const ride = byId.get(card.orderRef);
     if (!ride) {

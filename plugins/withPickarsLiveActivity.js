@@ -36,6 +36,7 @@ const TARGET_NAME = "PickarsLiveActivity";
 const DEPLOYMENT_TARGET = "16.4";
 /** Where the hand-written widget sources live in the repo. */
 const SOURCE_DIR = path.join("targets", TARGET_NAME);
+const ASSET_CATALOG = "Assets.xcassets";
 /** The attributes file shared with the app target (single source of truth). */
 const SHARED_ATTRIBUTES = path.join(
   "modules",
@@ -81,8 +82,16 @@ const EXTENSION_INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
   <string>Pickars Delivery</string>
   <key>CFBundleName</key>
   <string>$(PRODUCT_NAME)</string>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>$(DEVELOPMENT_LANGUAGE)</string>
+  <key>CFBundleExecutable</key>
+  <string>$(EXECUTABLE_NAME)</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
   <key>CFBundleIdentifier</key>
   <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundlePackageType</key>
+  <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
   <key>CFBundleShortVersionString</key>
   <string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key>
@@ -108,6 +117,24 @@ const entitlementsFor = (group) => `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
+/**
+ * Xcode runs pod script phases through `bash -l`, a login shell that never
+ * reads .zshrc — so on a machine whose node comes from fnm or nvm there is no
+ * `node` on PATH and expo-constants' build phase fails with "Could not find
+ * node". `.xcode.env.local` is the documented escape hatch, and the node
+ * running prebuild is by definition the right one, here and on EAS. The file
+ * is local to the generated ios/ directory and never committed.
+ */
+const withNodeBinary = (config) =>
+  withDangerousMod(config, [
+    "ios",
+    async (c) => {
+      const file = path.join(c.modRequest.platformProjectRoot, ".xcode.env.local");
+      fs.writeFileSync(file, `export NODE_BINARY=${process.execPath}\n`, "utf8");
+      return c;
+    },
+  ]);
+
 const withWidgetSources = (config) =>
   withDangerousMod(config, [
     "ios",
@@ -125,6 +152,14 @@ const withWidgetSources = (config) =>
       }
       for (const file of fs.readdirSync(sourceDir).filter((f) => f.endsWith(".swift"))) {
         fs.copyFileSync(path.join(sourceDir, file), path.join(destDir, file));
+      }
+
+      // The extension's own images (the Pickars logo). A widget extension
+      // cannot read the app's assets, so it carries its own catalog.
+      const catalog = path.join(sourceDir, ASSET_CATALOG);
+      if (fs.existsSync(catalog)) {
+        fs.rmSync(path.join(destDir, ASSET_CATALOG), { recursive: true, force: true });
+        fs.cpSync(catalog, path.join(destDir, ASSET_CATALOG), { recursive: true });
       }
 
       // The ActivityAttributes the app target also compiles. Copied (not
@@ -169,8 +204,13 @@ const withWidgetTarget = (config) =>
       .filter((f) => f.endsWith(".swift"));
 
     // --- group holding the extension's files in the project navigator ---
+    // The group carries `path = PickarsLiveActivity`, so everything inside it
+    // is resolved RELATIVE to that folder. The Swift files are therefore added
+    // below by bare filename — putting the folder in their path too yields
+    // ios/PickarsLiveActivity/PickarsLiveActivity/File.swift and the build
+    // fails with "Build input files cannot be found".
     const group = project.addPbxGroup(
-      [...swiftFiles, "Info.plist", `${TARGET_NAME}.entitlements`],
+      ["Info.plist", `${TARGET_NAME}.entitlements`],
       TARGET_NAME,
       TARGET_NAME
     );
@@ -190,8 +230,14 @@ const withWidgetTarget = (config) =>
     project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
 
     swiftFiles.forEach((file) => {
-      project.addSourceFile(`${TARGET_NAME}/${file}`, { target: target.uuid }, group.uuid);
+      project.addSourceFile(file, { target: target.uuid }, group.uuid);
     });
+
+    // Compile the logo catalog into the extension (Resources phase). Without
+    // this, Image("PickarsMark") renders as nothing on the Lock Screen.
+    if (fs.existsSync(path.join(c.modRequest.platformProjectRoot, TARGET_NAME, ASSET_CATALOG))) {
+      project.addResourceFile(ASSET_CATALOG, { target: target.uuid }, group.uuid);
+    }
     ["WidgetKit.framework", "SwiftUI.framework", "ActivityKit.framework"].forEach((fw) =>
       project.addFramework(fw, { target: target.uuid, weak: fw === "ActivityKit.framework" })
     );
@@ -208,6 +254,7 @@ const withWidgetTarget = (config) =>
     targetConfigIds.forEach((id) => {
       const settings = configurations[id]?.buildSettings;
       if (!settings) return;
+      const isDebug = String(configurations[id]?.name || "").toLowerCase() === "debug";
       Object.assign(settings, {
         PRODUCT_NAME: `"${TARGET_NAME}"`,
         PRODUCT_BUNDLE_IDENTIFIER: `"${extensionBundleId}"`,
@@ -221,6 +268,38 @@ const withWidgetTarget = (config) =>
         GENERATE_INFOPLIST_FILE: "NO",
         CURRENT_PROJECT_VERSION: `"${c.ios?.buildNumber || "1"}"`,
         MARKETING_VERSION: `"${c.version || "1.0.0"}"`,
+        // `addTarget` writes only a handful of settings, and an extension that
+        // inherits nothing else fails to build or to be signed. These are the
+        // ones a target created in Xcode would carry.
+        // The pod built from modules/pickars-live-activity is also called
+        // PickarsLiveActivity. Two Swift modules of one name in a single build
+        // make the extension appear to depend on itself ("missing a dependency
+        // on 'PickarsLiveActivity'"), so the widget's module gets its own name.
+        PRODUCT_MODULE_NAME: "PickarsLiveActivityWidget",
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: '""',
+        ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME: '""',
+        SDKROOT: "iphoneos",
+        CODE_SIGN_STYLE: "Automatic",
+        ENABLE_BITCODE: "NO",
+        ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: "NO",
+        SWIFT_EMIT_LOC_STRINGS: "YES",
+        ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOL_EXTENSIONS: "NO",
+        // Live Activities need no asset catalog; without this the build warns
+        // about a missing accent colour on every compile.
+        CLANG_ENABLE_OBJC_ARC: "YES",
+        COPY_PHASE_STRIP: "NO",
+        ...(isDebug
+          ? {
+              SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG",
+              SWIFT_OPTIMIZATION_LEVEL: "-Onone",
+              DEBUG_INFORMATION_FORMAT: "dwarf",
+              ONLY_ACTIVE_ARCH: "YES",
+            }
+          : {
+              SWIFT_OPTIMIZATION_LEVEL: "-O",
+              DEBUG_INFORMATION_FORMAT: '"dwarf-with-dsym"',
+              VALIDATE_PRODUCT: "YES",
+            }),
         // The extension is signed with the app's team; EAS fills the profile in.
         ...(c.ios?.appleTeamId ? { DEVELOPMENT_TEAM: c.ios.appleTeamId } : {}),
       });
@@ -243,7 +322,12 @@ const withWidgetTarget = (config) =>
       const holdsAppex = phase.files.some((f) => String(f.comment || "").includes(`${TARGET_NAME}.appex`));
       if (!holdsAppex) return;
       phase.name = '"Embed Foundation Extensions"';
-      phase.dstPath = '"$(CONTENTS_FOLDER_PATH)/PlugIns"';
+      // dstSubfolderSpec 13 already means "the app's PlugIns folder". dstPath
+      // is a sub-path *inside* it, so it must be empty: a value here is applied
+      // a second time and the extension lands in
+      // Pickars.app/PlugIns/Pickars.app/PlugIns/, where iOS never looks — the
+      // build succeeds and the Live Activity silently never appears.
+      phase.dstPath = '""';
       phase.dstSubfolderSpec = 13;
       if (copyPhases[`${uuid}_comment`]) copyPhases[`${uuid}_comment`] = "Embed Foundation Extensions";
     });
@@ -258,7 +342,11 @@ const withWidgetTarget = (config) =>
     objects.PBXContainerItemProxy[proxyUuid] = {
       isa: "PBXContainerItemProxy",
       containerPortal: project.hash.project.rootObject,
-      containerPortalComment: "Project object",
+      // Comments in a pbxproj are written from `<key>_comment` keys. A plain
+      // `containerPortalComment` is emitted as a real key and makes the file
+      // unparseable ("Dictionary missing ';'"), which breaks `pod install`
+      // and Xcode while `expo prebuild` still reports success.
+      containerPortal_comment: "Project object",
       proxyType: 1,
       remoteGlobalIDString: target.uuid,
       remoteInfo: TARGET_NAME,
@@ -279,4 +367,6 @@ const withWidgetTarget = (config) =>
   });
 
 module.exports = (config) =>
-  withWidgetTarget(withWidgetSources(withAppGroup(withLiveActivityInfoPlist(config))));
+  withWidgetTarget(
+    withWidgetSources(withNodeBinary(withAppGroup(withLiveActivityInfoPlist(config))))
+  );

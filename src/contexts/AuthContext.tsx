@@ -100,9 +100,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (userData) await saveUser(userData);
     setToken(newToken);
     setUser(userData || null);
-    // Attach this device's push token to the account (no duplicates server-side).
-    linkDeviceToUser();
-    syncVoipToken();
+    // Sign-in claims the account for THIS phone: calls and notifications go
+    // here only. Launches and token refreshes (above) never move them back.
+    linkDeviceToUser({ claim: true });
+    syncVoipToken({ claim: true });
   }, []);
 
   const logout = useCallback(async () => {

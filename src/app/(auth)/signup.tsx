@@ -567,7 +567,7 @@ const SignupScreen = () => {
                       styles.combinedPhoneInput,
                       {
                         //backgroundColor: colors.surface,
-                        borderColor: tbd(colors.border, "border"),
+                        borderColor: tbd(isDark ? theme.inputBorder : colors.border, "border"),
                       },
                     ]}
                   >

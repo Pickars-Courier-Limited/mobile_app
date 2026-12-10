@@ -23,7 +23,13 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
 import { bookRide } from "@/store/slices/rides";
-import { loadDraft, onOrderSubmitted, rememberDraft } from "@/services/liveActivity";
+import {
+  loadDraft,
+  onDraftAbandoned,
+  onOrderSubmitted,
+  rememberDraft,
+  startDraftId,
+} from "@/services/liveActivity";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -185,14 +191,34 @@ export default function ChooseAnOption() {
   useEffect(() => {
     if (!totalPrice) return;
     loadDraft().then((stored) => {
-      if (!stored) return;
+      const firstDrop = deliveryLocations?.[0];
       rememberDraft({
-        ...stored,
+        // No stored draft (opened from elsewhere)? Start one from this screen.
+        draftId: stored?.draftId ?? startDraftId(),
+        pickupAddress:
+          stored?.pickupAddress ?? pickupLocation?.pickupAddress ?? pickupLocation?.address ?? null,
+        dropoffAddress:
+          stored?.dropoffAddress ?? firstDrop?.dropoffAddress ?? firstDrop?.address ?? null,
+        stopCount: stored?.stopCount ?? (isMultiPickup ? pickupLocations.length : deliveryLocations.length || 1),
+        deliveryMode: stored?.deliveryMode ?? deliveryMode,
+        form: stored?.form ?? null,
         step: "options",
-        priceLabel: `\u20a6${Math.round(totalPrice).toLocaleString("en-NG")}`,
+        priceLabel: `\u20a6${Math.round(totalPrice).toLocaleString("en-NG")}${
+          selectedBikeOptions?.name ? ` · ${selectedBikeOptions.name}` : ""
+        }`,
       }).catch(() => undefined);
     });
-  }, [totalPrice]);
+  }, [totalPrice, selectedBikeOptions?.id]);
+
+  // Abandoned: they leave this screen (Back / swipe) without booking. The
+  // reminder card goes up now — the order flag stops it after a real booking.
+  const bookedRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (!bookedRef.current) onDraftAbandoned().catch(() => undefined);
+    },
+    []
+  );
 
   useEffect(() => {
     Animated.loop(
@@ -260,6 +286,7 @@ export default function ChooseAnOption() {
     dispatch(bookRide(rideDetails) as any)
       .then((response: any) => {
         if (response.payload?.success) {
+          bookedRef.current = true;
           // Live Activity: draft reminder → "Finding you a rider" card. Fire
           // and forget; a failure here must never block the navigation.
           onOrderSubmitted(response.payload.rideRequest ?? response.payload.ride).catch(

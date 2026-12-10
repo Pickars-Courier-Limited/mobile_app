@@ -171,6 +171,16 @@ export const onAppForegrounded = async () => {
   shown = false;
 };
 
+/**
+ * The customer left the booking flow without booking (Back, or closed the
+ * screen after picking an option). Shows the reminder card right away rather
+ * than waiting for the app to be backgrounded.
+ */
+export const onDraftAbandoned = async (): Promise<string | null> => {
+  if (submitted) return null;
+  return onAppBackgrounded();
+};
+
 /** Is the draft card currently on screen? (Used by the delivery handover.) */
 export const isDraftCardVisible = () => shown;
 

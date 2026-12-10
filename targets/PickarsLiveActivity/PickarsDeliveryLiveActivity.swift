@@ -32,14 +32,8 @@ struct PickarsDeliveryLiveActivity: Widget {
     } dynamicIsland: { context in
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          Label {
-            Text(context.state.stage == .draft ? "Draft" : shortAddress(context.attributes.pickupAddress))
-              .font(.caption2)
-              .foregroundStyle(.secondary)
-          } icon: {
-            Image(systemName: context.state.stage.symbol)
-              .foregroundStyle(pickarsRed)
-          }
+          PickarsAppIcon(stage: context.state.stage, size: 36)
+            .padding(.leading, 2)
         }
         DynamicIslandExpandedRegion(.trailing) {
           etaBadge(context.state)
@@ -73,13 +67,11 @@ struct PickarsDeliveryLiveActivity: Widget {
           }
         }
       } compactLeading: {
-        Image(systemName: context.state.stage.symbol)
-          .foregroundStyle(pickarsRed)
+        PickarsMark(size: 22)
       } compactTrailing: {
         compactTrailing(context.state)
       } minimal: {
-        Image(systemName: context.state.stage.symbol)
-          .foregroundStyle(pickarsRed)
+        PickarsMark(size: 20)
       }
       .widgetURL(URL(string: context.attributes.deepLink))
       .keylineTint(pickarsRed)
@@ -97,12 +89,7 @@ private struct LockScreenCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .top, spacing: 10) {
-        ZStack {
-          Circle().fill(pickarsRed.opacity(0.15)).frame(width: 34, height: 34)
-          Image(systemName: state.stage.symbol)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(pickarsRed)
-        }
+        PickarsAppIcon(stage: state.stage, size: 40)
 
         VStack(alignment: .leading, spacing: 2) {
           Text(state.headline)
@@ -247,4 +234,48 @@ private func shortAddress(_ address: String) -> String {
   let first = address.split(separator: ",").first.map(String.init) ?? address
   let trimmed = first.trimmingCharacters(in: .whitespaces)
   return trimmed.isEmpty ? "Address pending" : trimmed
+}
+
+
+// MARK: - Brand
+
+/// The Pickars "P" on its own (white bowl, red stem), for the black pill of
+/// the Dynamic Island. Image lives in this extension's Assets.xcassets.
+@available(iOS 16.1, *)
+private struct PickarsMark: View {
+  let size: CGFloat
+  var body: some View {
+    Image("PickarsMark")
+      .resizable()
+      .interpolation(.high)
+      .scaledToFit()
+      .frame(width: size, height: size)
+      .accessibilityLabel("Pickars")
+  }
+}
+
+/// The full app icon with the current stage as a small badge in its corner,
+/// so the brand and the stage are both readable at a glance.
+@available(iOS 16.1, *)
+private struct PickarsAppIcon: View {
+  let stage: PickarsDeliveryStage
+  let size: CGFloat
+  var body: some View {
+    Image("PickarsIcon")
+      .resizable()
+      .interpolation(.high)
+      .scaledToFit()
+      .frame(width: size, height: size)
+      .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+      .overlay(alignment: .bottomTrailing) {
+        Image(systemName: stage.symbol)
+          .font(.system(size: size * 0.26, weight: .bold))
+          .foregroundStyle(.white)
+          .frame(width: size * 0.46, height: size * 0.46)
+          .background(Circle().fill(pickarsRed))
+          .overlay(Circle().stroke(Color.black, lineWidth: 1.5))
+          .offset(x: size * 0.14, y: size * 0.14)
+      }
+      .accessibilityLabel("Pickars")
+  }
 }

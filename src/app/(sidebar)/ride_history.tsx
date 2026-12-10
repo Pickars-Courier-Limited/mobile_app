@@ -334,10 +334,24 @@ export default function RideHistory() {
 
       console.log("✅ [RideHistory] Endpoint data applied + cached");
     } catch (error) {
-      console.error(
-        "❌ [RideHistory] Failed to fetch rides from endpoint:",
-        error
-      );
+      // An empty history is not a failure. Older servers answer 404 with
+      // "No rides found for this customer", which landed here and left the
+      // screen showing cached rides that no longer exist — so treat it as the
+      // empty list it is, and clear the cache with it.
+      const message =
+        typeof error === "string" ? error : (error as any)?.message ?? "";
+      if (/no rides found/i.test(message)) {
+        console.log("📭 [RideHistory] Customer has no rides — showing empty state");
+        processRides([]);
+        await saveRidesToCache([]);
+      } else {
+        // A real failure (offline, 500). Keep whatever is on screen: stale
+        // rides beat a blank screen, and the next focus or pull retries.
+        console.warn(
+          "⚠️ [RideHistory] Could not refresh rides, keeping cached view:",
+          message || error
+        );
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);

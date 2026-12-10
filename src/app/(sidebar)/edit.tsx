@@ -197,7 +197,7 @@ export default function EditProfile() {
   };
 
   const inputBg = isDark ? "#121212" : "#F4F4F4";
-  const inputBorder = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.07)";
+  const inputBorder = isDark ? theme.inputBorder : "rgba(0,0,0,0.07)";
   const labelColor = isDark ? "rgba(255,255,255,0.5)" : "rgba(0,0,0,0.45)";
   const ShimmerComp = isDark ? ShimmerDark : Shimmer;
 

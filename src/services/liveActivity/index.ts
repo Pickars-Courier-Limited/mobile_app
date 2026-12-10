@@ -25,6 +25,7 @@ export {
   loadDraft,
   markDraftSubmitted,
   onAppBackgrounded,
+  onDraftAbandoned,
   onAppForegrounded,
   rememberDraft,
   startDraftId,
@@ -32,6 +33,9 @@ export {
 } from "./draftOrder";
 
 export { DEEP_LINKS, stageFromRide, stateFromRide } from "./rideState";
+
+/** Dev-only: walks the card through every stage with sample data. */
+export { runPreview, stopPreview } from "./devPreview";
 export { isAllowed, isSupported, supportsPushToStart } from "./native";
 export {
   LIVE_ACTIVITY_DEFAULT,

@@ -12,9 +12,9 @@ export const AppInput: React.FC<TextInputProps> = (props: any) => {
         {
           backgroundColor: tbg(isDark ? "#121212" : "transparent", "transparent"),
           color: theme.text,
-          borderColor: theme.gray + 80,
+          borderColor: isDark ? theme.inputBorder : theme.gray + 80,
           padding: 16,
-          borderWidth: isDark ? 0 : 0.5,
+          borderWidth: isDark ? 1 : 0.5,
         },
       ]], { letterSpacing: 0 }]}
       placeholderTextColor={theme.inputPlaceholder}

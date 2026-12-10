@@ -604,7 +604,7 @@ const Messages: React.FC = () => {
                     letterSpacing: 0,
                     backgroundColor: surfaceColor,
                     color: theme.text,
-                    borderColor,
+                    borderColor: isDark ? theme.inputBorder : borderColor,
                   },
                 ]}
                 onSubmitEditing={sendMessage}

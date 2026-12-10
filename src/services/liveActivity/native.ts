@@ -10,6 +10,7 @@
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import { isLiveActivityEnabled } from "./preference";
+import { androidLiveNotice } from "./androidNotice";
 import type {
   ActivityPushTokenEvent,
   ActivityStateChangeEvent,
@@ -47,8 +48,14 @@ interface NativeModule {
   addListener(event: "onActivityStateChange", listener: (e: ActivityStateChangeEvent) => void): Sub;
 }
 
-const native =
-  Platform.OS === "ios" ? requireOptionalNativeModule<NativeModule>("PickarsLiveActivity") : null;
+// iOS: the ActivityKit module. Android: an ongoing notification with the same
+// interface (androidNotice.ts), so everything above runs on both.
+const native: NativeModule | null =
+  Platform.OS === "ios"
+    ? requireOptionalNativeModule<NativeModule>("PickarsLiveActivity")
+    : Platform.OS === "android"
+      ? (androidLiveNotice as unknown as NativeModule)
+      : null;
 
 const warnOnce = (() => {
   let warned = false;
