@@ -6,7 +6,7 @@ export interface UserProfile {
   countryCode: string;
   email?: string;
   referralCode?: string;
-  imageUrl?: string;
+  imageUrl?: string | null;
   verified?: boolean;
   promoCode?: string;
   pickupCode?: unknown;
@@ -16,6 +16,8 @@ export interface UserProfile {
   emailNotifications?: boolean;
   promotionNotifications?: boolean;
   marketingEmails?: boolean;
+  /** Opt-in 4-digit Delivery PIN on new bookings (default off). */
+  requireDeliveryPin?: boolean;
   walletBalance?: number;
   completedRidesCount?: number;
   [key: string]: unknown;

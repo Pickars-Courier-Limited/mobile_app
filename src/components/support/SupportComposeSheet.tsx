@@ -18,6 +18,7 @@ const COPY: Record<SupportCategory, { title: string; sub: string; placeholder: s
   report_ride: { title: "Report this ride", sub: "Tell us what went wrong. Our support team will get back to you.", placeholder: "What happened?" },
   support: { title: "Message Support", sub: "Ask us anything — we usually reply within a few hours.", placeholder: "How can we help?" },
   complaint: { title: "Make a complaint", sub: "We take every complaint seriously.", placeholder: "Describe the problem" },
+  bug_report: { title: "Report a bug", sub: "Tell us what went wrong in the app.", placeholder: "What happened?" },
 };
 
 export function SupportComposeSheet({
@@ -71,8 +72,8 @@ export function SupportComposeSheet({
   };
 
   return (
-    <AppBottomModal visible={visible} onClose={onClose}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 8 }}>
+    <AppBottomModal visible={visible} onClose={onClose} scroll={false}>
+      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 8 }}>
         <AppText size={20} weight="bold" color={theme.text}>
           {copy.title}
         </AppText>

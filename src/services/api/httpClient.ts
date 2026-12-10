@@ -2,6 +2,28 @@ import axios from "axios";
 import { BaseUrl } from "@/config/env";
 import { getAuthToken, removeAuthToken } from "@/services/storage/authStorage";
 import { isTokenUsable } from "@/utils/jwt";
+import { getDeviceId } from "@/services/device/deviceInfo";
+import { addApiFailure } from "@/services/diagnostics/breadcrumbs";
+
+/** Stable per-install id: the server rate-limits sign in / OTP per device. */
+const withDeviceId = async (config: any) => {
+  try {
+    const id = await getDeviceId();
+    if (id && config.headers) config.headers["X-Device-Id"] = id;
+  } catch {
+    /* header is optional */
+  }
+  return config;
+};
+
+/** Failed calls → bug-report breadcrumbs (method + path + status only). */
+const recordFailure = (error: any) => {
+  if (!axios.isCancel(error)) {
+    const cfg = error?.config || {};
+    addApiFailure(cfg.method, `${cfg.url || ""}`, error?.response?.status ?? 0);
+  }
+  return Promise.reject(error);
+};
 
 /**
  * Unauthenticated client for public endpoints (login, register, OTP).
@@ -11,6 +33,8 @@ export const publicClient = axios.create({
   baseURL: BaseUrl,
   headers: { "Content-Type": "application/json" },
 });
+publicClient.interceptors.request.use(withDeviceId);
+publicClient.interceptors.response.use((r) => r, recordFailure);
 
 /** Authenticated client: attaches the bearer token and auto-logs-out on 401. */
 const httpClient = axios.create({
@@ -61,5 +85,8 @@ httpClient.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+httpClient.interceptors.request.use(withDeviceId);
+httpClient.interceptors.response.use((r) => r, recordFailure);
 
 export default httpClient;

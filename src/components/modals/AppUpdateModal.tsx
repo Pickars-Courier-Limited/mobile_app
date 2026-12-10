@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   Animated,
   Platform,
+  ScrollView,
 } from "react-native";
 import { X, Download } from "lucide-react-native";
 import { BlurView } from "expo-blur";
@@ -103,7 +104,8 @@ export const AppUpdateModal: React.FC<any> = ({
 
             <View style={styles.dashedLine} />
 
-            {/* Title + description */}
+            {/* Title + description (scrolls when the release notes are long) */}
+            <ScrollView style={styles.bodyScroll} bounces={false} showsVerticalScrollIndicator={false}>
             <View style={styles.receiptBody}>
               <AppText
                 size={19}
@@ -164,6 +166,7 @@ export const AppUpdateModal: React.FC<any> = ({
                 </>
               )}
             </View>
+            </ScrollView>
 
             <View style={styles.dashedLine} />
 
@@ -201,13 +204,16 @@ const styles = themedSheet({
     justifyContent: "flex-end",
   },
   sheetWrapper: {
+    maxHeight: "85%",
     paddingHorizontal: 16,
     paddingBottom: Platform.OS === "ios" ? 40 : 24,
   },
 
   monoText: { fontFamily: MONO },
 
+  bodyScroll: { flexGrow: 0, flexShrink: 1 },
   receiptCard: {
+    flexShrink: 1,
     backgroundColor: "#FFF",
     borderRadius: 20,
     position: "relative",

@@ -12,7 +12,7 @@ export const MODAL = {
   radius: 28,
   handle: { width: 40, height: 5, top: 10 },
   padding: { x: 20, top: 26, bottom: 24 },
-  maxHeightRatio: 0.92,
+  maxHeightRatio: 0.85,
   surface: { light: "#F4F4F4", dark: "#121212" },
   /** Elevated controls inside a sheet (inputs, secondary buttons). */
   inner: { light: "#FFFFFF", dark: "#000000" },

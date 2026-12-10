@@ -4,6 +4,7 @@ import {
   View,
   Modal,
   StyleSheet,
+  ScrollView,
   Platform,
   TouchableOpacity,
 } from "react-native";
@@ -78,6 +79,7 @@ const NoInternetModal: React.FC<NoInternetModalProps> = ({
             </TouchableOpacity>
           )}
 
+          <ScrollView style={styles.body} bounces={false} showsVerticalScrollIndicator={false}>
           <View style={styles.headerRow}>
             <View
               style={[styles.iconBubble, { backgroundColor: tbg(colors.accentDim, "accentDim") }]}
@@ -107,6 +109,7 @@ const NoInternetModal: React.FC<NoInternetModalProps> = ({
             Please check your internet connection and try again. We'll pick up
             right where you left off.
           </AppText>
+          </ScrollView>
 
           <TouchableOpacity
             activeOpacity={0.9}
@@ -164,12 +167,14 @@ const styles = themedSheet({
     backgroundColor: "rgba(0,0,0,0.25)",
   },
   sheet: {
+    maxHeight: "85%",
     borderTopLeftRadius: RADIUS.xl,
     borderTopRightRadius: RADIUS.xl,
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 36,
   },
+  body: { flexGrow: 0, flexShrink: 1 },
   grabber: {
     alignSelf: "center",
     width: 40,

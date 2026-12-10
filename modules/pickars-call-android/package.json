@@ -1,0 +1,6 @@
+{
+  "name": "pickars-call-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Android-only helpers for incoming calls: full-screen intent permission and lock-screen state. No iOS code."
+}

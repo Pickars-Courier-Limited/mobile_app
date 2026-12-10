@@ -637,7 +637,7 @@ export function CallScreen({
       statusBarTranslucent
       onRequestClose={() =>
         phase === "incoming"
-          ? onReject()
+          ? undefined // Android back never declines a ringing call: use Accept / Decline
           : onMinimize && inCall
             ? onMinimize() // Android back: keep talking, show the pill
             : onHangup("back button")
@@ -904,7 +904,7 @@ const s = StyleSheet.create({
   content: {
     flex: 1,
     justifyContent: "space-between",
-    paddingTop: Platform.OS === "ios" ? 58 : 40,
+    paddingTop: Platform.OS === "ios" ? 58 : (StatusBar.currentHeight ?? 24) + 16,
     paddingBottom: Platform.OS === "ios" ? 36 : 24,
   },
 

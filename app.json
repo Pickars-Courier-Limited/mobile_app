@@ -2,19 +2,20 @@
   "expo": {
     "name": "Pickars",
     "slug": "Pickars",
-    "version": "31.0.0",
+    "version": "37.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pickars",
     "userInterfaceStyle": "automatic",
     "notification": {
-      "icon": "./assets/images/icon.png",
-      "iosDisplayInForeground": true
+      "icon": "./assets/images/notification-icon.png",
+      "iosDisplayInForeground": true,
+      "color": "#FF0000"
     },
     "ios": {
       "bundleIdentifier": "com.pickars.app",
       "deploymentTarget": "16.4",
-      "buildNumber": "31",
+      "buildNumber": "37",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
@@ -30,10 +31,11 @@
       }
     },
     "android": {
-      "versionCode": 31,
+      "versionCode": 37,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/icon.png"
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "monochromeImage": "./assets/images/adaptive-icon-monochrome.png",
+        "backgroundColor": "#000000"
       },
       "package": "com.pickars.app",
       "googleServicesFile": "./google-services.json",
@@ -52,7 +54,17 @@
         "android.permission.VIBRATE",
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.ACCESS_NOTIFICATION_POLICY",
-        "android.permission.USE_FULL_SCREEN_INTENT"
+        "android.permission.USE_FULL_SCREEN_INTENT",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.HIGH_SAMPLING_RATE_SENSORS"
+      ],
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.ACTIVITY_RECOGNITION",
+        "com.google.android.gms.permission.ACTIVITY_RECOGNITION"
       ]
     },
     "web": {
@@ -64,14 +76,15 @@
       [
         "react-native-maps",
         {
-          "androidGoogleMapsApiKey": "AIzaSyDEA03t46Rxy4uqPY7hcQmqyfU7uPpkh2c",
-          "iosGoogleMapsApiKey": "AIzaSyDEA03t46Rxy4uqPY7hcQmqyfU7uPpkh2c"
+          "androidGoogleMapsApiKey": "AIzaSyCetoHcAPeXll2spEivkAg7E2I4lATY0nE",
+          "iosGoogleMapsApiKey": "AIzaSyCetoHcAPeXll2spEivkAg7E2I4lATY0nE"
         }
       ],
       [
         "expo-location",
         {
-          "requestLocationPermission": "Allow this app to access your location."
+          "requestLocationPermission": "Allow this app to access your location.",
+          "isAndroidBackgroundLocationEnabled": false
         }
       ],
       [
@@ -99,7 +112,7 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/icon.png",
+          "icon": "./assets/images/notification-icon.png",
           "color": "#FF0000",
           "sounds": [
             "./assets/sounds/ringtone.wav"
@@ -115,7 +128,8 @@
         }
       ],
       "expo-task-manager",
-      "./plugins/withPickarsCallKit"
+      "./plugins/withPickarsCallKit",
+      "./plugins/withPickarsLiveActivity"
     ],
     "experiments": {
       "typedRoutes": true,
@@ -131,7 +145,10 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/1e80e507-8b8e-4ee9-896a-a81a420df331"
+      "url": "https://u.expo.dev/1e80e507-8b8e-4ee9-896a-a81a420df331",
+      "enabled": true,
+      "checkAutomatically": "ON_ERROR_RECOVERY",
+      "fallbackToCacheTimeout": 0
     }
   }
 }

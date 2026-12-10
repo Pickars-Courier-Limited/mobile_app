@@ -7,7 +7,8 @@
  * repeated failures, stops receiving VoIP pushes). No AppDelegate edits.
  *
  * Android: declares react-native-callkeep's self-managed ConnectionService
- * and the permissions for full-screen call notifications.
+ * and the permissions for full-screen call notifications, and lets
+ * MainActivity show over the lock screen only while a call is ringing/active.
  */
 const fs = require("fs");
 const path = require("path");
@@ -16,6 +17,7 @@ const {
   withDangerousMod,
   withXcodeProject,
   withAndroidManifest,
+  withMainActivity,
   AndroidConfig,
   IOSConfig,
 } = require("expo/config-plugins");
@@ -148,6 +150,9 @@ const withXcode = (config) =>
 const ANDROID_PERMISSIONS = [
   "android.permission.USE_FULL_SCREEN_INTENT",
   "android.permission.WAKE_LOCK",
+  // Apps targeting Android 14+ need this for a wake lock to turn the screen
+  // on (modules/pickars-call-android wakes the screen for a ringing call).
+  "android.permission.TURN_SCREEN_ON",
   "android.permission.MANAGE_OWN_CALLS",
   "android.permission.FOREGROUND_SERVICE",
   "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
@@ -181,4 +186,67 @@ const withCallKeepAndroid = (config) => {
   });
 };
 
-module.exports = (config) => withCallKeepAndroid(withXcode(withSourceFile(withVoipBackgroundMode(config))));
+// ── Android: show the incoming / ongoing call screen over the lock screen ──
+// Notifee's fullScreenAction launches MainActivity. Android only shows it on
+// top of the lock screen (and turns the screen on) if the activity allows it.
+// Allowing it ALWAYS would let anyone see the app on a locked phone, so the
+// flags are switched on only while a Pickars call notification is active
+// (incoming ring or ongoing call) and off again otherwise.
+const LOCK_MARK = "// pickars-call-lockscreen";
+const LOCK_HELPER = `
+  ${LOCK_MARK}
+  private fun pickarsApplyCallLockScreen() {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O_MR1) return
+    // In-app call in progress (set from JS via modules/pickars-call-android):
+    // the app dismisses the ringing notification when it takes the ring over,
+    // so the notification check alone would hide the call screen behind the
+    // lock screen on the next resume (power button, permission dialog).
+    val inAppCall = expo.modules.pickarscallandroid.PickarsCallLockScreen.active
+    val inCall = inAppCall || try {
+      val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+      nm.activeNotifications.any {
+        val ch = it.notification.channelId
+        ch == "incoming_calls_fullscreen" || ch == "incoming_calls" || ch == "pickars_ongoing_call"
+      }
+    } catch (e: Exception) {
+      false
+    }
+    setShowWhenLocked(inCall)
+    setTurnScreenOn(inCall)
+  }
+
+  override fun onResume() {
+    pickarsApplyCallLockScreen()
+    super.onResume()
+  }
+`;
+const NEW_INTENT = `
+  override fun onNewIntent(intent: android.content.Intent) {
+    super.onNewIntent(intent)
+    pickarsApplyCallLockScreen()
+  }
+`;
+
+const withCallLockScreen = (config) =>
+  withMainActivity(config, (c) => {
+    if (c.modResults.language !== "kt") {
+      console.warn("[withPickarsCallKit] MainActivity is not Kotlin: lock-screen call flags not added");
+      return c;
+    }
+    let src = c.modResults.contents;
+    if (src.includes(LOCK_MARK)) return c;
+    // 1) as soon as the activity exists (a full-screen intent can create it while locked)
+    src = src.replace(/super\.onCreate\(([^)]*)\)/, (m) => `${m}\n    pickarsApplyCallLockScreen()`);
+    if (!src.includes("pickarsApplyCallLockScreen()")) {
+      console.warn("[withPickarsCallKit] super.onCreate not found in MainActivity: lock-screen call flags not added");
+      return c;
+    }
+    // 2) helper + onResume (+ onNewIntent unless the activity already overrides it)
+    const extra = LOCK_HELPER + (/override fun onNewIntent\s*\(/.test(src) ? "" : NEW_INTENT);
+    const end = src.lastIndexOf("}");
+    src = src.slice(0, end) + extra + src.slice(end);
+    c.modResults.contents = src;
+    return c;
+  });
+
+module.exports = (config) => withCallLockScreen(withCallKeepAndroid(withXcode(withSourceFile(withVoipBackgroundMode(config)))));

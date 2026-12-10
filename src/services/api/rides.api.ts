@@ -21,6 +21,14 @@ export const ridesApi = {
   getById: (id: string) => httpClient.get<Ride>(ENDPOINTS.rides.byId(id)).then((r) => r.data),
   cancel: (rideId: string) =>
     httpClient.put(ENDPOINTS.rides.quickCancel(rideId), {}).then((r) => r.data),
+  /** The ride's 4-digit Delivery PIN — only the sender can read it. */
+  deliveryPin: (rideId: string) =>
+    httpClient
+      .get<{ deliveryPin: { required: boolean; code: string | null; verified: boolean; bypassed?: boolean } }>(`/api/ride/${rideId}/delivery-pin`)
+      .then((r) => r.data.deliveryPin),
+  /** Public live-tracking link (pickars.com/track/<token>) for sharing. */
+  trackingLink: (rideId: string) =>
+    httpClient.post<{ token: string; url: string }>(`/api/ride/${rideId}/tracking-link`).then((r) => r.data),
   rateRider: ({ riderId, rating, rideId }: RateRiderPayload) =>
     httpClient.post(ENDPOINTS.rides.rateRider(riderId), { rating, rideId }).then((r) => r.data),
 };

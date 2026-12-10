@@ -138,7 +138,7 @@ export function RateReviewSheet({
         </View>
       )}
       {!!error && !state && (
-        <AppText size={13} color={theme.primary} style={{ marginTop: 10 }}>
+        <AppText size={13} color={theme.danger} style={{ marginTop: 10 }}>
           {error}
         </AppText>
       )}

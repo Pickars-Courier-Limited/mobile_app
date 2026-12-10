@@ -6,7 +6,7 @@ import { BlurBackdrop } from "@/components/modals/BlurBackdrop";
  * matching users. Every call is re-checked by the server.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { CheckSquare, Coins, Square, TicketPercent, X } from "lucide-react-native";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -268,7 +268,10 @@ function Sheet({ visible, onClose, title, children }: { visible: boolean; onClos
               <X size={16} color={theme.text} />
             </Pressable>
           </View>
-          {children}
+          {/* Body scrolls; the sheet never grows past 85% of the screen. */}
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
+            {children}
+          </ScrollView>
         </View>
       </KeyboardSafe>
     </Modal>
@@ -320,7 +323,7 @@ function SendVoucher({ visible, onClose, userIds, onDone }: { visible: boolean; 
           No active vouchers. Create one in the Vouchers tab first.
         </AppText>
       ) : (
-        <View style={[s.chips, { maxHeight: 220 }]}>
+        <View style={s.chips}>
           {list.slice(0, 30).map((v) => (
             <Chip key={v._id} label={`${v.code} · ${v.discountType === "percent" ? `${v.value}%` : ngn(v.value)}`} on={pick === v._id} onPress={() => setPick(v._id)} />
           ))}
@@ -544,7 +547,7 @@ const s = StyleSheet.create({
   list: { borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   user: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 12 },
   avatar: { width: 40, height: 40, borderRadius: 20 },
-  sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 36, borderWidth: StyleSheet.hairlineWidth, maxHeight: "92%" },
+  sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 36, borderWidth: StyleSheet.hairlineWidth, maxHeight: "85%" },
   sheetHead: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
   close: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   notifyRow: { flexDirection: "row", alignItems: "center", marginBottom: 16, marginTop: 2 },

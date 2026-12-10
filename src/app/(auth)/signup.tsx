@@ -31,6 +31,7 @@ import { useToast } from "@/contexts/ToastContext";
 // Redux
 import { useAppDispatch } from "@/store/hooks";
 import { registerUser } from "@/store/slices/auth";
+import { LEGAL_VERSION, PRIVACY_URL, TERMS_URL } from "@/config/legal";
 
 // Pickars "dispatch slip" design tokens — shared with Home/RideDetail/Earnings
 const PAPER_BG = "#FFFFFF";
@@ -265,6 +266,9 @@ const SignupScreen = () => {
           phoneNumber: cleanNumber,
           countryCode: selectedCountry.dialCode,
           email,
+          // The box above must be ticked to get here; the server records it.
+          acceptedTerms: true,
+          termsVersion: LEGAL_VERSION,
         }),
       )) as any;
 
@@ -621,6 +625,10 @@ const SignupScreen = () => {
                   activeOpacity={0.85}
                   style={styles.termsContainer}
                   onPress={() => setAgreedToTerms(!agreedToTerms)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: agreedToTerms }}
+                  accessibilityLabel="I agree to the Terms of Use and Privacy Policy"
+                  hitSlop={6}
                 >
                   <View
                     style={[
@@ -647,11 +655,8 @@ const SignupScreen = () => {
                     <AppText
                       color={tc(ACCENT)}
                       weight="bold"
-                      onPress={() =>
-                        Linking.openURL(
-                          "https://www.pickars.com/app/terms-of-use",
-                        )
-                      }
+                      accessibilityRole="link"
+                      onPress={() => Linking.openURL(TERMS_URL)}
                     >
                       Terms of Use
                     </AppText>{" "}
@@ -659,11 +664,8 @@ const SignupScreen = () => {
                     <AppText
                       color={tc(ACCENT)}
                       weight="bold"
-                      onPress={() =>
-                        Linking.openURL(
-                          "https://www.pickars.com/app/privacy-policy",
-                        )
-                      }
+                      accessibilityRole="link"
+                      onPress={() => Linking.openURL(PRIVACY_URL)}
                     >
                       Privacy Policy
                     </AppText>

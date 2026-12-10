@@ -23,6 +23,8 @@ export interface PushData {
   rideId?: string;
   reason?: string;
   expiresAt?: number;
+  /** Android ring only: ring length left when the server sent it (ms). Immune to device clock skew. */
+  ringMs?: number;
   callerName?: string;
   callerAvatar?: string | null;
   messageUuid?: string | null;

@@ -2,27 +2,34 @@
  * Admin screen (sidebar → Admin). Only reachable for admin emails:
  *   - Bonuses & Rewards (users, Pickars Coins top-ups)
  *   - Vouchers (create / batch / share / send / deactivate)
- *   - In-app call switches and the push notification panel
+ *   - Devices (OS split, app versions, outdated installs)
+ *   - Dispatch, pickup-photo, Delivery-PIN bypass and WhatsApp-booking switches, in-app call switches and the push panel
  * The app hides what you can't use; the server re-checks every admin call.
  */
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Coins, Megaphone, TicketPercent } from "lucide-react-native";
+import { Coins, Megaphone, Smartphone, TicketPercent } from "lucide-react-native";
 import { KeyboardSafe } from "@/components/layout/KeyboardSafe";
 import { useAppDispatch } from "@/store/hooks";
 import { getUserProfile } from "@/store/slices/user";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
-import { ScreenHeader, Segmented } from "@/components/ui/kit";
+import { ScreenHeader, ScrollTabs } from "@/components/ui/kit";
 import { InAppCallToggles } from "@/components/admin/InAppCallToggles";
+import { WhatsAppBookingToggle } from "@/components/admin/WhatsAppBookingToggle";
+import { DispatcherToggle } from "@/components/admin/DispatcherToggle";
+import { PickupPhotoToggle } from "@/components/admin/PickupPhotoToggle";
+import { DeliveryPinBypassToggle } from "@/components/admin/DeliveryPinBypassToggle";
+import { SurgePricingToggle } from "@/components/admin/SurgePricingToggle";
+import { DeviceAnalyticsPanel } from "@/components/admin/DeviceAnalyticsPanel";
 import { AdminPushPanel } from "@/components/admin/AdminPushPanel";
 import { BonusesPanel } from "@/components/admin/BonusesPanel";
 import { VouchersPanel } from "@/components/admin/VouchersPanel";
 import { isCallToggleAdmin, isPushAdmin } from "@/config/admins";
 import httpClient from "@/services/api/httpClient";
 
-type Tab = "bonuses" | "vouchers" | "push";
+type Tab = "bonuses" | "vouchers" | "devices" | "push";
 
 export default function AdminScreen() {
   const dispatch = useAppDispatch();
@@ -69,12 +76,13 @@ export default function AdminScreen() {
           ) : (
             <>
               {canRewards && (
-                <View style={{ marginHorizontal: -12, marginTop: -12, marginBottom: 4 }}>
-                  <Segmented
+                <View style={{ marginHorizontal: -16, marginTop: -8, marginBottom: 8 }}>
+                  <ScrollTabs
                     options={[
                       { key: "bonuses", label: "Bonuses", icon: ic(Coins, "bonuses") },
                       { key: "vouchers", label: "Vouchers", icon: ic(TicketPercent, "vouchers") },
-                      { key: "push", label: "Push & calls", icon: ic(Megaphone, "push") },
+                      { key: "devices", label: "Devices", icon: ic(Smartphone, "devices") },
+                      { key: "push", label: "Push & Settings", icon: ic(Megaphone, "push") },
                     ]}
                     value={tab}
                     onChange={setTab}
@@ -83,8 +91,14 @@ export default function AdminScreen() {
               )}
               {canRewards && tab === "bonuses" && <BonusesPanel />}
               {canRewards && tab === "vouchers" && <VouchersPanel />}
+              {canRewards && tab === "devices" && <DeviceAnalyticsPanel />}
               {tab === "push" && (
                 <>
+                  {canCalls && <DispatcherToggle />}
+                  {canCalls && <PickupPhotoToggle />}
+                  {canCalls && <SurgePricingToggle />}
+                  {canCalls && <DeliveryPinBypassToggle />}
+                  {canCalls && <WhatsAppBookingToggle />}
                   {canCalls && <InAppCallToggles />}
                   {canPush && <AdminPushPanel />}
                 </>

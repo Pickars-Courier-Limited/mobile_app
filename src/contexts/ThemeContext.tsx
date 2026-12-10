@@ -7,7 +7,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { Appearance, useColorScheme } from "react-native";
+import { Appearance, Platform, useColorScheme } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SystemUI from "expo-system-ui";
 import { lightTheme, darkTheme, type AppTheme } from "@/theme/palette";
@@ -69,8 +69,11 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     try {
-      // RN 0.72+ uses null/undefined to reset to system; older versions used "unspecified"
-      (Appearance as any).setColorScheme?.(mode === "system" ? null : mode);
+      // Reset to the system scheme. Android's native module rejects null (it
+      // crashes with "Parameter specified as non-null is null") and takes
+      // "unspecified"; iOS keeps null, unchanged.
+      const systemValue = Platform.OS === "android" ? "unspecified" : null;
+      (Appearance as any).setColorScheme?.(mode === "system" ? systemValue : mode);
     } catch {
       /* ignore on unsupported RN versions */
     }

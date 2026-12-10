@@ -22,6 +22,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import {
   CheckCircle2,
   ChevronDown,
+  CreditCard,
   Lock,
   TicketPercent,
   Wallet,
@@ -45,8 +46,11 @@ import { checkoutApi, type Quote } from "@/services/api/rewards.api";
 import { getErrorMessage } from "@/services/api/errors";
 import { useAppDispatch } from "@/store/hooks";
 import { patchUserProfile } from "@/store/slices/user";
+import { getUserProfile } from "@/store/slices/user/user.thunks";
 
 type Pending = { intentId: string; reference: string; url: string };
+/** Shown after a successful payment, before the receipt. */
+type PaidSummary = { ride: any; walletApplied: number; cardPaid: number; balanceBefore: number; balanceAfter: number };
 
 export default function PaymentPage() {
   const router = useRouter();
@@ -75,6 +79,9 @@ export default function PaymentPage() {
   const [confirmClose, setConfirmClose] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const handled = useRef(false);
+  const [paid, setPaid] = useState<PaidSummary | null>(null);
+  // Quote the payment was started with (amounts for the confirmation screen).
+  const startedQuote = useRef<Quote | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   pendingRef.current = pending;
 
@@ -153,6 +160,18 @@ export default function PaymentPage() {
     loadQuote(useWallet, null);
   };
 
+  /** Payment done: show the confirmation with the remaining wallet balance, refresh it app-wide. */
+  const showPaid = (ride: any, breakdown?: { walletApplied?: number; payable?: number }) => {
+    handled.current = true;
+    const q0 = startedQuote.current ?? quote;
+    const walletApplied = breakdown?.walletApplied ?? q0?.walletApplied ?? 0;
+    const before = q0?.walletBalance ?? 0;
+    const after = Math.max(0, before - walletApplied);
+    dispatch(patchUserProfile({ walletBalance: after }));
+    dispatch(getUserProfile() as any); // exact balance from the server everywhere in the app
+    setPaid({ ride, walletApplied, cardPaid: breakdown?.payable ?? q0?.payable ?? 0, balanceBefore: before, balanceAfter: after });
+  };
+
   const goToReceipt = (ride: any) => {
     handled.current = true;
     router.replace({
@@ -167,20 +186,14 @@ export default function PaymentPage() {
     setPaying(true);
     setProblem(null);
     handled.current = false;
+    startedQuote.current = quote;
     try {
       const r = await checkoutApi.start(rideId, useWallet, voucherCode);
       if (r.status === "paid") {
-        dispatch(
-          patchUserProfile({
-            walletBalance: Math.max(
-              0,
-              (quote.walletBalance || 0) - r.breakdown.walletApplied,
-            ),
-          }),
-        );
-        goToReceipt(r.updatedRide);
+        showPaid(r.updatedRide, { walletApplied: r.breakdown.walletApplied, payable: 0 });
         return;
       }
+      startedQuote.current = { ...quote, ...r.breakdown };
       setPending({
         intentId: r.intentId,
         reference: r.reference,
@@ -205,7 +218,7 @@ export default function PaymentPage() {
       const data = await res.json().catch(() => ({}));
       if (data?.success && data?.updatedRide) {
         setPending(null);
-        goToReceipt(data.updatedRide);
+        showPaid(data.updatedRide);
         return;
       }
       if (data?.pending) {
@@ -252,7 +265,7 @@ export default function PaymentPage() {
       const r = await checkoutApi.cancel(p.intentId);
       handled.current = true;
       setPending(null);
-      if (r.status === "paid" && r.ride) return goToReceipt(r.ride);
+      if (r.status === "paid" && r.ride) return showPaid(r.ride);
       if (r.status === "processing") {
         setProblem(r.message || "Your payment is still processing.");
         return;
@@ -270,6 +283,9 @@ export default function PaymentPage() {
   const balance = q?.walletBalance ?? 0;
   const payable = q?.payable ?? 0;
   const coversAll = !!q && payable === 0;
+  const amountDue = q ? Math.max(0, q.fare - q.voucherDiscount) : 0;
+  const walletOn = useWallet && balance > 0;
+  const balanceAfter = q ? Math.max(0, balance - q.walletApplied) : 0;
   const payLabel = !q
     ? "Pay"
     : coversAll
@@ -286,7 +302,30 @@ export default function PaymentPage() {
           contentContainerStyle={s.body}
           keyboardShouldPersistTaps="handled"
         >
-          {loadingQuote && !q ? (
+          {paid ? (
+            <FadeInUp style={[s.hero, { backgroundColor: theme.surface, borderColor: theme.border, alignItems: "center", marginTop: 12 }]}>
+              <View style={[s.successIcon, { backgroundColor: theme.successSoft }]}>
+                <CheckCircle2 size={30} color={theme.success} />
+              </View>
+              <AppText size={20} weight="bold" color={theme.text} style={{ marginTop: 12 }}>
+                Payment successful
+              </AppText>
+              <AppText size={13} color={theme.textSecondary} style={{ marginTop: 4, textAlign: "center" }}>
+                Your delivery is paid.
+              </AppText>
+              <View style={{ alignSelf: "stretch", marginTop: 18 }}>
+                {paid.walletApplied > 0 && <Line label="Paid from wallet" value={ngn(paid.walletApplied)} />}
+                {paid.cardPaid > 0 && <Line label="Paid by card (Paystack)" value={ngn(paid.cardPaid)} />}
+                {(paid.walletApplied > 0 || paid.balanceBefore > 0) && (
+                  <>
+                    <View style={[s.divider, { backgroundColor: theme.border }]} />
+                    <Line label="Remaining wallet balance" value={ngn(paid.balanceAfter)} strong />
+                  </>
+                )}
+              </View>
+              <PillButton title="View receipt" onPress={() => goToReceipt(paid.ride)} style={{ marginTop: 20, alignSelf: "stretch" }} />
+            </FadeInUp>
+          ) : loadingQuote && !q ? (
             <View style={{ paddingTop: 60, alignItems: "center" }}>
               <ActivityIndicator color={theme.primary} />
               <AppText size={14} color={theme.muted} style={{ marginTop: 12 }}>
@@ -380,6 +419,35 @@ export default function PaymentPage() {
                   disabled={balance <= 0 || loadingQuote}
                 />
               </Card>
+
+              {/* wallet preview — before paying */}
+              {walletOn && (
+                <Card style={{ marginTop: 12, backgroundColor: theme.surface }}>
+                  <AppText size={12} weight="semibold" color={theme.muted} style={s.eyebrow}>
+                    WALLET PREVIEW
+                  </AppText>
+                  <Line label="Current wallet balance" value={ngn(balance)} />
+                  <Line label="Amount to be deducted" value={`−${ngn(q.walletApplied)}`} />
+                  <View style={[s.divider, { backgroundColor: theme.border }]} />
+                  <Line label="New balance after payment" value={ngn(balanceAfter)} strong />
+                  {payable > 0 ? (
+                    <View style={[s.note, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                      <AppText size={12.5} color={theme.text}>
+                        {balance < amountDue
+                          ? `Your wallet is ${ngn(amountDue - balance)} short of the ${ngn(amountDue)} due.`
+                          : "Part of this fare is paid by card."}
+                      </AppText>
+                      <AppText size={12.5} color={theme.textSecondary} style={{ marginTop: 4 }}>
+                        Split: {ngn(q.walletApplied)} from wallet + {ngn(payable)} by card (Paystack).
+                      </AppText>
+                    </View>
+                  ) : (
+                    <AppText size={12} color={theme.textSecondary} style={{ marginTop: 6 }}>
+                      Your wallet covers the full amount — nothing is charged to a card.
+                    </AppText>
+                  )}
+                </Card>
+              )}
 
               {/* voucher */}
               <Card style={{ marginTop: 12, backgroundColor: theme.surface }}>
@@ -492,7 +560,10 @@ export default function PaymentPage() {
 
               {/* breakdown */}
               <Card style={{ marginTop: 12 }}>
-                <Line label="Ride fare" value={ngn(q.fare)} />
+                <AppText size={12} weight="semibold" color={theme.muted} style={s.eyebrow}>
+                  PAYMENT BREAKDOWN
+                </AppText>
+                <Line label="Delivery fare" value={ngn(q.fare)} />
                 {q.voucherDiscount > 0 && (
                   <Line
                     label={`Voucher (${q.voucherCode || voucherCode})`}
@@ -500,16 +571,18 @@ export default function PaymentPage() {
                     positive
                   />
                 )}
+                <View style={[s.divider, { backgroundColor: theme.border }]} />
+                <Line label="Amount due" value={ngn(amountDue)} strong />
                 {q.walletApplied > 0 && (
                   <Line
-                    label="Pickars Coins"
+                    label="Paid from wallet (Pickars Coins)"
                     value={`−${ngn(q.walletApplied)}`}
                     positive
                   />
                 )}
                 <View style={[s.divider, { backgroundColor: theme.border }]} />
                 <Line
-                  label={coversAll ? "Total to pay" : "To pay with Paystack"}
+                  label={coversAll ? "To pay by card" : "To pay by card (Paystack)"}
                   value={ngn(payable)}
                   strong
                 />
@@ -526,6 +599,42 @@ export default function PaymentPage() {
                       so a little less of your coins was used.
                     </AppText>
                   )}
+              </Card>
+
+              {/* how you'll pay */}
+              <Card style={{ marginTop: 12, backgroundColor: theme.surface }}>
+                <AppText size={12} weight="semibold" color={theme.muted} style={s.eyebrow}>
+                  HOW YOU'LL PAY
+                </AppText>
+                <View style={s.optionRow}>
+                  <View style={[s.optionIcon, { backgroundColor: theme.successSoft }]}>
+                    <Wallet size={16} color={theme.success} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <AppText size={14} weight="medium" color={theme.text}>
+                      Wallet (Pickars Coins){q.walletApplied > 0 ? ` · ${ngn(q.walletApplied)}` : ""}
+                    </AppText>
+                    <AppText size={12} color={theme.textSecondary} style={{ marginTop: 2 }}>
+                      Paid instantly from your balance — no card needed.{" "}
+                      {walletOn ? "" : balance > 0 ? "Turn on “Use wallet balance” to use it." : "You have no coins yet."}
+                    </AppText>
+                  </View>
+                </View>
+                <View style={s.optionRow}>
+                  <View style={[s.optionIcon, { backgroundColor: theme.primarySoft }]}>
+                    <CreditCard size={16} color={theme.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <AppText size={14} weight="medium" color={theme.text}>
+                      Card / transfer / USSD (Paystack){payable > 0 ? ` · ${ngn(payable)}` : ""}
+                    </AppText>
+                    <AppText size={12} color={theme.textSecondary} style={{ marginTop: 2 }}>
+                      {payable > 0
+                        ? "Opens Paystack's secure checkout. Pickars never sees your card details."
+                        : "Not needed for this payment."}
+                    </AppText>
+                  </View>
+                </View>
               </Card>
 
               {!!problem && (
@@ -552,7 +661,7 @@ export default function PaymentPage() {
           ) : null}
         </ScrollView>
 
-        {!!q && (
+        {!!q && !paid && (
           <View
             style={[
               s.footer,
@@ -747,4 +856,9 @@ const s = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   center: { alignItems: "center", justifyContent: "center" },
+  eyebrow: { letterSpacing: 1.1, marginBottom: 6 },
+  note: { marginTop: 10, padding: 12, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  optionRow: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 8 },
+  optionIcon: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  successIcon: { width: 60, height: 60, borderRadius: 30, alignItems: "center", justifyContent: "center" },
 });

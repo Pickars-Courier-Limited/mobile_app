@@ -116,6 +116,34 @@ export function AppAlertHost() {
         }
       }}
       dismissible={cancelable}
+      // Buttons stay pinned under a long message.
+      footer={
+        <View style={s.actions}>
+            {ordered.map((b, i) => {
+              const isCancel = b.style === "cancel";
+              const isDestructive = b.style === "destructive";
+              const primary = !isCancel && i === 0;
+              const bg = primary ? (isDestructive ? c.tone("danger") : theme.primary) : c.inner;
+              const fg = primary ? "#FFFFFF" : isDestructive ? c.tone("danger") : theme.text;
+              return (
+                <Pressable
+                  key={`${b.text}-${i}`}
+                  onPress={() => choose(b)}
+                  accessibilityRole="button"
+                  accessibilityLabel={b.text}
+                  style={({ pressed }) => [
+                    s.btn,
+                    { backgroundColor: bg, borderColor: primary ? bg : c.border, opacity: pressed ? 0.85 : 1 },
+                  ]}
+                >
+                  <AppText size={15.5} weight={primary ? "semibold" : "medium"} color={fg}>
+                    {b.text || "OK"}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+      }
       onClosed={() => {
         const run = actionRef.current;
         actionRef.current = undefined;
@@ -134,31 +162,6 @@ export function AppAlertHost() {
           {current.message}
         </AppText>
       )}
-      <View style={s.actions}>
-        {ordered.map((b, i) => {
-          const isCancel = b.style === "cancel";
-          const isDestructive = b.style === "destructive";
-          const primary = !isCancel && i === 0;
-          const bg = primary ? (isDestructive ? c.tone("danger") : theme.primary) : c.inner;
-          const fg = primary ? "#FFFFFF" : isDestructive ? c.tone("danger") : theme.text;
-          return (
-            <Pressable
-              key={`${b.text}-${i}`}
-              onPress={() => choose(b)}
-              accessibilityRole="button"
-              accessibilityLabel={b.text}
-              style={({ pressed }) => [
-                s.btn,
-                { backgroundColor: bg, borderColor: primary ? bg : c.border, opacity: pressed ? 0.85 : 1 },
-              ]}
-            >
-              <AppText size={15.5} weight={primary ? "semibold" : "medium"} color={fg}>
-                {b.text || "OK"}
-              </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
     </AppBottomModal>
   );
 }

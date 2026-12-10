@@ -638,7 +638,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     padding: 16,
-    paddingTop: Platform.OS === "ios" ? 54 : 16,
+    paddingTop: Platform.OS === "ios" ? 54 : (StatusBar.currentHeight ?? 24) + 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backButton: { marginRight: 12, padding: 4 },

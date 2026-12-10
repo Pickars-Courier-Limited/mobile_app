@@ -21,6 +21,8 @@ import { showAlert } from "@/components/modals/AppAlert";
 import { CATEGORY_LABEL, StatusPill, when } from "@/components/support/SupportUI";
 import { safeId } from "@/services/security/safeParams";
 import { apiMessage, supportApi, type SupportTicket } from "@/services/api/support.api";
+import { ChatImage, ImageViewer } from "@/components/support/SupportImage";
+import { pickImage } from "@/services/media/pickImage";
 
 export default function SupportTicketScreen() {
   const { theme, isDark } = useTheme();
@@ -34,6 +36,8 @@ export default function SupportTicketScreen() {
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [photoProgress, setPhotoProgress] = useState<number | null>(null);
+  const [viewer, setViewer] = useState<string | null>(null);
   const scroll = useRef<any>(null);
 
   const load = useCallback(async () => {
@@ -77,6 +81,26 @@ export default function SupportTicketScreen() {
       showAlert("Message not sent", apiMessage(e, "Please try again."));
     } finally {
       setSending(false);
+    }
+  };
+
+  /** Camera or gallery → upload → photo message (the typed text goes along as its caption). */
+  const sendPhoto = async () => {
+    if (!id || sending || photoProgress !== null) return;
+    const photo = await pickImage({ title: "Send a photo", message: "Take a photo or choose one from your gallery." });
+    if (!photo) return;
+    const caption = text.trim();
+    setPhotoProgress(0);
+    try {
+      const next = isAdminView
+        ? await supportApi.admin.sendPhoto(id, photo, caption, setPhotoProgress)
+        : await supportApi.sendPhoto(id, photo, caption, setPhotoProgress);
+      setTicket(next);
+      if (caption) setText("");
+    } catch (e) {
+      showAlert("Photo not sent", apiMessage(e, (e as any)?.message || "Please try again."));
+    } finally {
+      setPhotoProgress(null);
     }
   };
 
@@ -201,9 +225,16 @@ export default function SupportTicketScreen() {
                           {m.from === "admin" ? "Pickars Support" : m.senderName || "User"}
                         </AppText>
                       )}
-                      <AppText size={15} color={mine ? theme.onPrimary : theme.text}>
-                        {m.text}
-                      </AppText>
+                      {!!m.imageUrl && (
+                        <View style={{ marginTop: !mine ? 4 : 0, marginBottom: m.text ? 8 : 0 }}>
+                          <ChatImage uri={m.imageUrl} mine={mine} onPress={() => setViewer(m.imageUrl!)} />
+                        </View>
+                      )}
+                      {!!m.text && (
+                        <AppText size={15} color={mine ? theme.onPrimary : theme.text}>
+                          {m.text}
+                        </AppText>
+                      )}
                     </View>
                     <AppText size={10} color={theme.muted} style={{ marginTop: 3 }}>
                       {when(m.createdAt)}
@@ -231,6 +262,26 @@ export default function SupportTicketScreen() {
               </View>
             ) : (
               <View style={[styles.inputBar, { borderTopColor: theme.border, backgroundColor: theme.background, paddingBottom: insets.bottom + 10 }]}>
+                <Pressable
+                  onPress={sendPhoto}
+                  disabled={sending || photoProgress !== null}
+                  style={[styles.attach, { backgroundColor: theme.surfaceAlt, opacity: sending ? 0.5 : 1 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Send a photo"
+                  hitSlop={6}
+                >
+                  {photoProgress !== null ? (
+                    photoProgress > 0 && photoProgress < 1 ? (
+                      <AppText size={11} weight="semibold" color={theme.text}>
+                        {Math.round(photoProgress * 100)}%
+                      </AppText>
+                    ) : (
+                      <ActivityIndicator color={theme.text} />
+                    )
+                  ) : (
+                    <Ionicons name="image-outline" size={21} color={theme.text} />
+                  )}
+                </Pressable>
                 <TextInput
                   value={text}
                   onChangeText={setText}
@@ -255,6 +306,7 @@ export default function SupportTicketScreen() {
           </>
         )}
       </KeyboardSafe>
+      <ImageViewer uri={viewer} onClose={() => setViewer(null)} />
     </View>
   );
 }
@@ -266,5 +318,6 @@ const styles = StyleSheet.create({
   inputBar: { flexDirection: "row", alignItems: "flex-end", gap: 10, paddingHorizontal: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
   input: { flex: 1, minHeight: 44, maxHeight: 120, borderRadius: 22, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, fontSize: 15 },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  attach: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   closed: { flexDirection: "row", alignItems: "center", gap: 8, padding: 16, borderTopWidth: StyleSheet.hairlineWidth },
 });

@@ -1,5 +1,6 @@
 import httpClient, { publicClient } from "./httpClient";
 import { ENDPOINTS } from "./endpoints";
+import { safeDeviceInfo } from "@/services/device/deviceInfo";
 import type {
   AuthResponse,
   LoginPayload,
@@ -14,8 +15,11 @@ export const authApi = {
     publicClient.post<AuthResponse>(ENDPOINTS.auth.login, body).then((r) => r.data),
   register: (body: RegisterPayload) =>
     publicClient.post<AuthResponse>(ENDPOINTS.auth.register, body).then((r) => r.data),
-  verify: (body: OtpPayload) =>
-    publicClient.post<AuthResponse>(ENDPOINTS.auth.verify, body).then((r) => r.data),
+  /** Sign in: device details ride along (admin analytics + device history). */
+  verify: async (body: OtpPayload) =>
+    publicClient
+      .post<AuthResponse>(ENDPOINTS.auth.verify, { ...body, device: await safeDeviceInfo() })
+      .then((r) => r.data),
   resendOtp: (body: PhonePayload) =>
     publicClient.post<ResendOtpResponse>(ENDPOINTS.auth.resendOtp, body).then((r) => r.data),
   healthCheck: () =>

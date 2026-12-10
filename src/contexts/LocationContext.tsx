@@ -14,9 +14,10 @@ import {
   Pressable,
   Linking,
   Platform,
+  ScrollView,
 } from "react-native";
 import * as Location from "expo-location";
-import { GOOGLE_API_KEY } from "@/config/keys";
+import { reverseGeocode } from "@/services/maps/mapsApi";
 
 import { AppText } from "@/components/texts/AppText"; // Assuming you have this
 import { RoundedButton } from "@/components/buttons/RoundedButton"; // Optional, or use Pressable
@@ -87,14 +88,8 @@ export const LocationProvider: React.FC<LocationProviderProps> = ({
       });
 
       try {
-        const res = await fetch(
-          `https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${GOOGLE_API_KEY}`
-        );
-        const data = await res.json();
-        const placeName =
-          data.results && data.results.length > 0
-            ? data.results[0].formatted_address
-            : "Unknown location";
+        // Through the Pickars server (it holds the Google key).
+        const placeName = (await reverseGeocode(latitude, longitude)) ?? "Unknown location";
 
         setCurrentLocation({ placeName, latitude, longitude });
       } catch {
@@ -148,6 +143,7 @@ export const LocationProvider: React.FC<LocationProviderProps> = ({
         <View style={styles.modalOverlay}>
           <BlurBackdrop onPress={handleCancel} />
           <View style={styles.bottomModal}>
+            <ScrollView style={styles.modalBody} bounces={false} showsVerticalScrollIndicator={false}>
             <AppText weight="bold" size={20} style={styles.modalTitle}>
               Location Permission Required
             </AppText>
@@ -156,6 +152,7 @@ export const LocationProvider: React.FC<LocationProviderProps> = ({
               Location permission is required to use this feature. Please grant
               location access to continue.
             </AppText>
+            </ScrollView>
 
             <View style={styles.buttonContainer}>
               <Pressable style={styles.cancelButton} onPress={handleCancel}>
@@ -189,12 +186,14 @@ const styles = themedSheet({
     justifyContent: "flex-end",
   },
   bottomModal: {
+    maxHeight: "85%",
     backgroundColor: "#fff",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 24,
     paddingBottom: Platform.OS === "ios" ? 40 : 24,
   },
+  modalBody: { flexGrow: 0, flexShrink: 1 },
   modalTitle: {
     textAlign: "center",
     marginBottom: 12,

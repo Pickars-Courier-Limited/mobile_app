@@ -2,7 +2,6 @@ import { FadeInUp } from "@/theme/animations";
 import { BlurBackdrop } from "@/components/modals/BlurBackdrop";
 import React, { useEffect, useState } from "react";
 import {
-  Modal,
   View,
   TouchableOpacity,
   StyleSheet,
@@ -22,6 +21,7 @@ import {
 } from "@/config/admins";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
+import { appAlert } from "@/components/modals/AppAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { refreshWalletBalance } from "@/components/app/WalletSync";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -90,6 +90,13 @@ const MENU_ITEMS = [
     route: "(sidebar)/ride_history",
   },
   {
+    key: "places",
+    label: "Delivery Locations",
+    description: "Your saved pickups & drop-offs",
+    icon: "bookmarks-outline" as const,
+    route: "(sidebar)/delivery_places",
+  },
+  {
     key: "support",
     label: "Support",
     description: "Report a ride or message us",
@@ -142,7 +149,6 @@ export function SidebarDrawer({
   const [isOpen, setIsOpen] = useState(visible || keepDrawerOpen);
   const [profile, setProfile] = useState<any>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
-  const [showLogoutModal, setShowLogoutModal] = useState(false);
 
   // Open whenever parent sets visible=true, and remember it across remounts
   useEffect(() => {
@@ -220,7 +226,6 @@ export function SidebarDrawer({
     name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
 
   const confirmLogout = async () => {
-    setShowLogoutModal(false);
     keepDrawerOpen = false;
     setIsOpen(false);
     onClose();
@@ -232,13 +237,30 @@ export function SidebarDrawer({
     }
   };
 
+  // The confirmation is shown by the root-level <AppAlertHost/> (app/_layout),
+  // so it spans the full screen width with safe-area padding — never clipped
+  // to the drawer. It runs confirmLogout after the sheet has closed.
+  const askLogout = () =>
+    appAlert({
+      title: "Log out?",
+      message: "Are you sure you want to sign out of your Pickars account?",
+      tone: "danger",
+      icon: "log-out-outline",
+      buttons: [
+        { text: "Log out", style: "destructive", onPress: confirmLogout },
+        { text: "Cancel", style: "cancel" },
+      ],
+    });
+
   const supportAdmin = isSupportAdmin(profile?.email);
   const navItems = [
     ...MENU_ITEMS,
     ...(supportAdmin ? [SUPPORT_INBOX_ITEM] : []),
     ...(isAdmin ? [ADMIN_ITEM] : []),
   ];
-  const avatarUri = profile?.imageUrl || userAvatarUrl || profile?.avatar;
+  // Once the profile is loaded it is the source of truth: a removed photo
+  // (imageUrl null) falls back to the default avatar, never a stale copy.
+  const avatarUri = profile ? profile.imageUrl || null : userAvatarUrl || null;
 
   if (!isOpen) return null;
 
@@ -470,7 +492,7 @@ export function SidebarDrawer({
         <View style={[styles.footer, { borderTopColor: theme.hairline }]}>
           <TouchableOpacity
             style={styles.logoutRow}
-            onPress={() => setShowLogoutModal(true)}
+            onPress={askLogout}
             activeOpacity={0.75}
           >
             <View
@@ -493,67 +515,6 @@ export function SidebarDrawer({
         </View>
       </View>
 
-      {/* Logout Confirmation Sheet */}
-      <Modal
-        visible={showLogoutModal}
-        transparent
-        animationType="none"
-        onRequestClose={() => setShowLogoutModal(false)}
-      >
-        <BlurBackdrop onPress={() => setShowLogoutModal(false)} />
-
-        <View style={styles.sheetWrap}>
-          <View
-            style={[
-              styles.sheet,
-              { backgroundColor: isDark ? theme.background : theme.surface },
-            ]}
-          >
-            <View
-              style={[styles.sheetHandle, { backgroundColor: theme.border }]}
-            />
-
-            <AppText
-              size={19}
-              weight="bold"
-              color={theme.text}
-              style={{ marginBottom: 8 }}
-            >
-              Log out?
-            </AppText>
-
-            <AppText
-              size={14.5}
-              color={theme.textSecondary}
-              style={{ textAlign: "center", marginBottom: 28, lineHeight: 21 }}
-            >
-              Are you sure you want to sign out of your Pickars account?
-            </AppText>
-
-            <View style={styles.sheetButtons}>
-              <TouchableOpacity
-                style={[styles.sheetBtn, { backgroundColor: theme.background }]}
-                onPress={() => setShowLogoutModal(false)}
-                activeOpacity={0.8}
-              >
-                <AppText size={15} weight="medium" color={theme.text}>
-                  Cancel
-                </AppText>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.sheetBtn, { backgroundColor: theme.primary }]}
-                onPress={confirmLogout}
-                activeOpacity={0.8}
-              >
-                <AppText size={15} weight="bold" color={theme.onPrimary}>
-                  Log out
-                </AppText>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -671,38 +632,5 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 16,
-  },
-  sheetWrap: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    zIndex: 100,
-  },
-  sheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 24,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === "ios" ? 40 : 28,
-    alignItems: "center",
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    marginBottom: 22,
-  },
-  sheetButtons: {
-    flexDirection: "row",
-    gap: 12,
-    width: "100%",
-  },
-  sheetBtn: {
-    flex: 1,
-    height: 52,
-    borderRadius: 26,
-    justifyContent: "center",
-    alignItems: "center",
   },
 });

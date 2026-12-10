@@ -12,8 +12,10 @@ import {
   StatusBar,
   Dimensions,
   Animated,
+  Switch,
 } from "react-native";
-import { useAppDispatch } from "@/store/hooks";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { selectUserProfile } from "@/store/slices/user";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";
@@ -21,6 +23,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
 import { bookRide } from "@/store/slices/rides";
+import { loadDraft, onOrderSubmitted, rememberDraft } from "@/services/liveActivity";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -114,6 +117,12 @@ const PerforationDivider = ({
 export default function ChooseAnOption() {
   const { isDark } = useTheme();
   const colors = useBrandColors(isDark);
+  // Delivery PIN for this order: starts from the account setting (Settings → Require Delivery PIN).
+  const profileForPin = useAppSelector(selectUserProfile);
+  const [usePin, setUsePin] = useState<boolean>(profileForPin?.requireDeliveryPin === true);
+  useEffect(() => {
+    if (typeof profileForPin?.requireDeliveryPin === "boolean") setUsePin(profileForPin.requireDeliveryPin);
+  }, [profileForPin?.requireDeliveryPin]);
   const router = useRouter();
   const dispatch = useAppDispatch();
 
@@ -127,6 +136,18 @@ export default function ChooseAnOption() {
   const bikeOptions = params.choices
     ? JSON.parse(params.choices as string)
     : [];
+  // Several pickups → one drop-off (see delivery_locations). Prices in `choices`
+  // come from the server and already add up every leg — shown exactly as charged.
+  const deliveryMode = params.deliveryMode === "multi_pickup" ? "multi_pickup" : "multi_dropoff";
+  const pickupLocations: any[] = (() => {
+    try {
+      const list = params.pickupLocations ? JSON.parse(params.pickupLocations as string) : null;
+      return Array.isArray(list) && list.length ? list : pickupLocation ? [pickupLocation] : [];
+    } catch {
+      return pickupLocation ? [pickupLocation] : [];
+    }
+  })();
+  const isMultiPickup = deliveryMode === "multi_pickup" && pickupLocations.length > 1;
   const isSurge = params.isSurge === "true";
 
   const [totalPrice, setTotalPrice] = useState<number>(0);
@@ -157,6 +178,21 @@ export default function ChooseAnOption() {
       setIsLoadingCalculatePrice(false);
     }, 1200);
   }, [pickupLocation]);
+
+  // iOS Live Activity: the draft now has a quoted fare, so the reminder card
+  // (raised only if the app is backgrounded from here) can show the price and
+  // say "Finish your delivery" rather than "Unfinished delivery".
+  useEffect(() => {
+    if (!totalPrice) return;
+    loadDraft().then((stored) => {
+      if (!stored) return;
+      rememberDraft({
+        ...stored,
+        step: "options",
+        priceLabel: `\u20a6${Math.round(totalPrice).toLocaleString("en-NG")}`,
+      }).catch(() => undefined);
+    });
+  }, [totalPrice]);
 
   useEffect(() => {
     Animated.loop(
@@ -217,16 +253,24 @@ export default function ChooseAnOption() {
       typeOfVehicle: selectedBikeOptions,
       totalPrice: totalPrice,
       rideHistory: [],
+      requireDeliveryPin: usePin,
+      ...(isMultiPickup ? { deliveryMode: "multi_pickup", pickups: pickupLocations } : {}),
     };
 
     dispatch(bookRide(rideDetails) as any)
       .then((response: any) => {
         if (response.payload?.success) {
+          // Live Activity: draft reminder → "Finding you a rider" card. Fire
+          // and forget; a failure here must never block the navigation.
+          onOrderSubmitted(response.payload.rideRequest ?? response.payload.ride).catch(
+            () => undefined
+          );
           router.push({
             pathname: "/finding_rider",
             params: {
               ride_id: response.payload.rideRequest?._id,
-              useSocketHere: 'YES'
+              useSocketHere: 'YES',
+              from: "booking", // Finding Rider's Back goes straight Home
             },
           });
         } else {
@@ -251,14 +295,12 @@ export default function ChooseAnOption() {
   };
 
   const isCtaDisabled =
-    isLoadingCalculatePrice || !selectedBike || isSurge || isBooking;
+    isLoadingCalculatePrice || !selectedBike || isBooking; // surge only shows the banner — booking stays open
 
   return (
     <View style={[styles.container, { backgroundColor: tbg(colors.bg, "bg") }]}>
       <StatusBar
         barStyle={isDark ? "light-content" : "dark-content"}
-        translucent
-        backgroundColor="transparent"
       />
 
       <MapView
@@ -316,7 +358,7 @@ export default function ChooseAnOption() {
                 color={tc("#fff")}
                 style={{ opacity: 0.85, marginTop: 2 }}
               >
-                Demand is high right now — fares reflect it.
+                Demand is high right now — fares shown include it.
               </AppText>
             </View>
           </View>
@@ -340,38 +382,61 @@ export default function ChooseAnOption() {
             color={tc(colors.textMuted)}
             style={[styles.monoText, { letterSpacing: 2, marginBottom: 8 }]}
           >
-            PICKUP
+            {isMultiPickup ? `PICKUPS (${pickupLocations.length}) → 1 DROP-OFF` : "PICKUP"}
           </AppText>
-          <View style={styles.addressRow}>
-            <View style={[styles.iconCircle, { backgroundColor: tbg(INK, "INK") }]}>
-              <Ionicons name="location" color={tc(colors.accent)} size={16} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText
-                size={14}
-                weight="bold"
-                color={tc(colors.textPrimary)}
-                numberOfLines={2}
-              >
-                {pickupLocation?.pickupAddress || "Port Harcourt, Rivers"}
-              </AppText>
-            </View>
-            {deliveryLocations.length > 0 && (
-              <View
-                style={[styles.stopBadge, { borderColor: tbd(INK, "INK"), marginLeft: 6 }]}
-              >
+          {(isMultiPickup ? pickupLocations : [pickupLocation]).map((p: any, i: number) => (
+            <View key={i} style={[styles.addressRow, i > 0 && { marginTop: 8 }]}>
+              <View style={[styles.iconCircle, { backgroundColor: tbg(INK, "INK") }]}>
+                {isMultiPickup ? (
+                  <AppText size={11} weight="bold" color={tc("#FFFFFF")} style={styles.monoText}>
+                    {i + 1}
+                  </AppText>
+                ) : (
+                  <Ionicons name="location" color={tc(colors.accent)} size={16} />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
                 <AppText
-                  size={10}
+                  size={14}
                   weight="bold"
-                  color={tc(INK)}
-                  style={styles.monoText}
+                  color={tc(colors.textPrimary)}
+                  numberOfLines={isMultiPickup ? 1 : 2}
                 >
-                  {deliveryLocations.length}{" "}
-                  {deliveryLocations.length > 1 ? "STOPS" : "STOP"}
+                  {p?.pickupAddress || "Port Harcourt, Rivers"}
                 </AppText>
               </View>
-            )}
-          </View>
+              {!isMultiPickup && deliveryLocations.length > 0 && (
+                <View
+                  style={[styles.stopBadge, { borderColor: tbd(INK, "INK"), marginLeft: 6 }]}
+                >
+                  <AppText
+                    size={10}
+                    weight="bold"
+                    color={tc(INK)}
+                    style={styles.monoText}
+                  >
+                    {deliveryLocations.length}{" "}
+                    {deliveryLocations.length > 1 ? "STOPS" : "STOP"}
+                  </AppText>
+                </View>
+              )}
+            </View>
+          ))}
+          {isMultiPickup && deliveryLocations[0] && (
+            <View style={[styles.addressRow, { marginTop: 10 }]}>
+              <View style={[styles.iconCircle, { backgroundColor: tbg(colors.accent, "accent") }]}>
+                <Ionicons name="flag" color={tc("#FFFFFF")} size={14} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText size={14} weight="bold" color={tc(colors.textPrimary)} numberOfLines={1}>
+                  {deliveryLocations[0].deliveryAddress}
+                </AppText>
+              </View>
+            </View>
+          )}
+          <AppText size={11} color={tc(colors.textMuted)} style={{ marginTop: 10 }}>
+            Prices cover the whole route — every stop is priced (from ₦3,000) and added up.
+          </AppText>
         </View>
 
         <View style={styles.sectionTitleRow}>
@@ -432,8 +497,8 @@ export default function ChooseAnOption() {
             : bikeOptions.map((bike: any) => {
                 const isSelected = selectedBike === bike.id;
                 const isEnabled = bike.enabled !== false;
-                const stopsMultiplier = deliveryLocations.length || 1;
-                const price = bike.price * stopsMultiplier;
+                // Server total for the whole route (every leg added up) — no client maths.
+                const price = Number(bike.price) || 0;
                 const currentScale =
                   scaleAnims[bike.id] || new Animated.Value(1);
 
@@ -545,6 +610,35 @@ export default function ChooseAnOption() {
                 );
               })}
 
+          {/* Delivery PIN quick toggle (defaults to the account setting) */}
+          <View
+            style={[
+              styles.pinRow,
+              { backgroundColor: tbg(colors.bg, "bg"), borderColor: tbd(colors.border, "border") },
+            ]}
+          >
+            <View style={[styles.iconWrapper, { backgroundColor: tbg(usePin ? INK : colors.surface), marginRight: 12 }]}>
+              <Ionicons name="keypad-outline" size={20} color={tc(usePin ? colors.accent : colors.textMuted)} />
+            </View>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <AppText size={14} weight="bold" color={tc(colors.textPrimary)}>
+                Delivery PIN
+              </AppText>
+              <AppText size={11.5} color={tc(colors.textMuted)} style={{ marginTop: 2 }}>
+                {usePin
+                  ? "You'll get a 4-digit PIN to share with the receiver — the rider needs it to complete."
+                  : "Off — the rider can complete without a PIN."}
+              </AppText>
+            </View>
+            <Switch
+              value={usePin}
+              onValueChange={setUsePin}
+              trackColor={{ false: isDark ? "#3A3A3C" : "#D1D1D6", true: colors.accent }}
+              thumbColor="#FFFFFF"
+              accessibilityLabel="Require a Delivery PIN for this order"
+            />
+          </View>
+
           <View style={styles.footerContainer}>
             <Pressable
               activeOpacity={0.85}
@@ -578,8 +672,6 @@ export default function ChooseAnOption() {
                   >
                     {isBooking
                       ? "DISPATCHING..."
-                      : isSurge
-                      ? "SERVICE UNAVAILABLE"
                       : isCtaDisabled
                       ? "SELECT AN OPTION"
                       : "CONFIRM & DISPATCH"}
@@ -622,7 +714,7 @@ const styles = themedSheet({
   },
   backBtn: {
     position: "absolute",
-    top: Platform.OS === "ios" ? 54 : 36,
+    top: Platform.OS === "ios" ? 54 : (StatusBar.currentHeight ?? 24) + 12,
     left: 20,
     width: 44,
     height: 44,
@@ -633,7 +725,7 @@ const styles = themedSheet({
   },
   surgeWrap: {
     position: "absolute",
-    top: Platform.OS === "ios" ? 100 : 80,
+    top: Platform.OS === "ios" ? 100 : (StatusBar.currentHeight ?? 24) + 56,
     left: 16,
     right: 16,
     zIndex: 20,
@@ -781,6 +873,15 @@ const styles = themedSheet({
   optionInfo: { flex: 1, paddingRight: 8 },
   optionRight: {
     flexDirection: "row",
+  },
+  pinRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 12,
+    marginTop: 4,
+    marginBottom: 6,
   },
   footerContainer: {
     marginTop: 6,

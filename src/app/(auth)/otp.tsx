@@ -525,7 +525,7 @@ const OtpVerificationScreen = () => {
       </KeyboardAvoidingView>
 
       {/* ==================== LOCK MODAL — "rejection stamp" ==================== */}
-      <Modal visible={isLocked} transparent animationType="fade">
+      <Modal visible={isLocked} transparent animationType="fade" statusBarTranslucent onRequestClose={() => undefined /* locked: Android back can't dismiss it */}>
         <View style={styles.modalOverlay}>
           <BlurBackdrop />
           <View

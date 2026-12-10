@@ -209,8 +209,6 @@ export default function EditProfile() {
       ]}
     >
       <StatusBar
-        translucent
-        backgroundColor="transparent"
         barStyle="light-content"
       />
 

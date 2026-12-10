@@ -1,18 +1,23 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Image } from "expo-image";
 import {
+  Bug,
   ChevronRight,
   CircleHelp,
   FileText,
+  KeyRound,
+  LayoutPanelTop,
   LogOut,
   Mail,
+  MapPin,
   Megaphone,
   Monitor,
   Moon,
   Phone,
   ShieldCheck,
+  Smartphone,
   Sun,
   Wallet,
 } from "lucide-react-native";
@@ -36,6 +41,9 @@ import { accountApi } from "@/services/api/rewards.api";
 import { getErrorMessage } from "@/services/api/errors";
 import { useToast } from "@/contexts/ToastContext";
 import { WEB_BASE_URL } from "@/config/env";
+import { useShakeToReportSetting } from "@/services/diagnostics/shakePrefs";
+import { isSupported as liveActivitiesSupported, useLiveActivitySetting } from "@/services/liveActivity";
+import { requestBugReport } from "@/services/diagnostics/bugReportBus";
 
 const DEFAULT_AVATAR = require("../../../assets/images/rider.png");
 
@@ -55,6 +63,52 @@ export default function SettingsPage() {
   );
   const [savingMarketing, setSavingMarketing] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [deliveryPin, setDeliveryPin] = useState<boolean>(profile?.requireDeliveryPin === true);
+  const [savingPin, setSavingPin] = useState(false);
+  const [shakeOn, setShakeOn] = useShakeToReportSetting();
+
+  // Live Activities: the delivery card on the Lock Screen / Dynamic Island.
+  // iOS-only, and the row is hidden entirely where the OS can't show one
+  // (Android, iOS < 16.1, or Live Activities switched off for Pickars in iOS
+  // Settings) rather than offering a switch that would do nothing.
+  const [liveActivities, setLiveActivities] = useLiveActivitySetting();
+  const showLiveActivities = Platform.OS === "ios" && liveActivitiesSupported();
+
+  const onLiveActivities = (next: boolean) => {
+    setLiveActivities(next);
+    toast.addToast(
+      next
+        ? "Your deliveries will show on the Lock Screen and Dynamic Island while they're live."
+        : "Deliveries won't show on your Lock Screen. You'll still get normal notifications.",
+      "success",
+      next ? "Live updates on" : "Live updates off",
+    );
+  };
+
+  useEffect(() => {
+    if (profile && typeof profile.requireDeliveryPin === "boolean") setDeliveryPin(profile.requireDeliveryPin);
+  }, [profile?.requireDeliveryPin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onDeliveryPin = async (next: boolean) => {
+    setDeliveryPin(next);
+    setSavingPin(true);
+    try {
+      const saved = await accountApi.setDeliveryPin(next);
+      await applyProfile({ requireDeliveryPin: saved });
+      toast.addToast(
+        saved
+          ? "New orders get a 4-digit PIN. Share it with the receiver — the rider needs it to finish the delivery."
+          : "New orders won't need a Delivery PIN.",
+        "success",
+        saved ? "Delivery PIN on" : "Delivery PIN off",
+      );
+    } catch (e) {
+      setDeliveryPin(!next);
+      toast.addToast(getErrorMessage(e, "Please try again."), "error", "Couldn't save");
+    } finally {
+      setSavingPin(false);
+    }
+  };
 
   // Refresh when the screen comes back (e.g. after changing email/phone).
   useFocusEffect(
@@ -219,6 +273,12 @@ export default function SettingsPage() {
             onPress={() => router.push("/(sidebar)/wallet")}
           />
           <Row
+            icon={ic(MapPin)}
+            label="Delivery Locations"
+            value="Saved places"
+            onPress={() => router.push("/delivery_places")}
+          />
+          <Row
             icon={ic(Mail)}
             label="Email address"
             value={profile?.email || "Add email"}
@@ -255,6 +315,33 @@ export default function SettingsPage() {
               />
             }
           />
+        </Group>
+
+        <Group title="Deliveries" index={4}>
+          <Row
+            icon={ic(KeyRound)}
+            label="Require Delivery PIN"
+            description="The rider must enter a 4-digit PIN from the receiver to complete each delivery"
+            right={<Toggle value={deliveryPin} onValueChange={onDeliveryPin} disabled={savingPin} />}
+          />
+          {showLiveActivities && (
+            <Row
+              icon={ic(LayoutPanelTop)}
+              label="Live delivery updates"
+              description="Follow your delivery on the Lock Screen and Dynamic Island, and get a reminder if you leave a booking unfinished"
+              right={<Toggle value={liveActivities} onValueChange={onLiveActivities} />}
+            />
+          )}
+        </Group>
+
+        <Group title="Help" index={4}>
+          <Row
+            icon={ic(Smartphone)}
+            label="Shake to report a bug"
+            description="Shake your phone twice to send us a bug report"
+            right={<Toggle value={shakeOn} onValueChange={setShakeOn} />}
+          />
+          <Row icon={ic(Bug)} label="Report a bug" description="Tell us what went wrong — device details are attached" onPress={requestBugReport} />
         </Group>
 
         <Group title="Support" index={4}>

@@ -1,3 +1,4 @@
+import { safeDeviceInfo } from "@/services/device/deviceInfo";
 import httpClient from "./httpClient";
 import { BaseUrl } from "@/config/env";
 import { getAuthToken } from "@/services/storage/authStorage";
@@ -41,6 +42,8 @@ export interface Me {
   imageUrl: string | null;
   walletBalance: number;
   marketingEmails: boolean;
+  /** Opt-in 4-digit Delivery PIN on new bookings (default off). */
+  requireDeliveryPin?: boolean;
 }
 
 export interface AdminUserRow {
@@ -115,7 +118,12 @@ export const checkoutApi = {
 
 export const accountApi = {
   me: () => httpClient.get<{ user: Me }>("/api/v1/account/me").then((r) => r.data.user),
-  appOpen: () => httpClient.post("/api/v1/account/app-open").then(() => undefined),
+  /** Counts the open and refreshes this device's details (version analytics). */
+  appOpen: async () => {
+    return httpClient.post("/api/v1/account/app-open", { device: await safeDeviceInfo() }).then(() => undefined);
+  },
+  setDeliveryPin: (enabled: boolean) =>
+    httpClient.put<{ requireDeliveryPin: boolean }>("/api/v1/account/delivery-pin", { enabled }).then((r) => r.data.requireDeliveryPin),
   setMarketing: (enabled: boolean) =>
     httpClient.put<{ marketingEmails: boolean }>("/api/v1/account/marketing", { enabled }).then((r) => r.data.marketingEmails),
   requestEmailChange: (email: string) =>
@@ -128,6 +136,9 @@ export const accountApi = {
       .then((r) => r.data),
   verifyPhoneChange: (code: string) =>
     httpClient.post<{ user: Me }>("/api/v1/account/change-phone/verify", { code }).then((r) => r.data.user),
+
+  /** Clears the profile photo; the apps fall back to the default avatar. */
+  removeAvatar: () => httpClient.delete<{ url: null; user: Me }>("/api/v1/account/avatar").then((r) => r.data),
 
   /** Multipart avatar upload via XHR (Expo's fetch rejects RN file parts). */
   uploadAvatar: async (image: PickedImage, onProgress?: (f: number) => void): Promise<string> => {
@@ -165,7 +176,23 @@ export const accountApi = {
 };
 
 // ───────── admin (server re-checks the admin email on every call) ─────────
+export type VersionRow = { version: string; count: number; ios: number; android: number; other: number; share: number };
+export type AudienceAnalytics = {
+  latest: { ios: string; android: string };
+  total: number;
+  os: { ios: number; android: number; other: number; iosShare: number; androidShare: number };
+  topVersions: VersionRow[];
+  outdated: { count: number; share: number; versions: { version: string; count: number }[] };
+  upToDate: { count: number; share: number };
+  unknownVersion: number;
+};
+export type DeviceAnalytics = { days: number; target: string | null; customers: AudienceAnalytics; drivers: AudienceAnalytics; generatedAt: string };
+
 export const adminRewardsApi = {
+  deviceAnalytics: (params: { days?: number; target?: string | null } = {}) =>
+    httpClient
+      .get<{ analytics: DeviceAnalytics }>("/api/v1/admin-app/device-analytics", { params: { days: params.days, target: params.target || undefined } })
+      .then((r) => r.data.analytics),
   users: (params: { q?: string; sort?: "rides" | "opens" | "recent" | "balance"; limit?: number; skip?: number }) =>
     httpClient.get<{ total: number; users: AdminUserRow[] }>("/api/v1/admin-app/users", { params }).then((r) => r.data),
   topUp: (userId: string, amount: number, note: string, notify = true) =>

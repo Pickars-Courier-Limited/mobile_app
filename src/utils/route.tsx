@@ -2,6 +2,7 @@ import { tbd, tbg, tc, themedSheet } from "@/theme/themedSheet";
 import { Animated, Platform, View, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRef, useEffect } from "react";
+import { fetchDirectionsPolyline } from "@/services/maps/mapsApi";
 
 // --- TYPES ---
 export type LatLng = { latitude: number; longitude: number };
@@ -14,8 +15,8 @@ export type Phase =
   | "timeout";
 
 // --- CONSTANTS ---
-export const GOOGLE_DIRECTIONS_API_KEY =
-  "AIzaSyDEA03t46Rxy4uqPY7hcQmqyfU7uPpkh2c";
+// No Google key in the app: Directions / Places / Geocoding go through the
+// Pickars server (services/maps/mapsApi.ts, services/places/placesRoute.ts).
 export const INK = "#111111";
 export const ACCENT = "#FF0000";
 export const ACCENT_DIM = "rgba(255,0,0,0.031)";
@@ -100,12 +101,8 @@ export async function fetchRoadRoute(
   label: string
 ): Promise<LatLng[] | null> {
   try {
-    const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${origin.latitude},${origin.longitude}&destination=${destination.latitude},${destination.longitude}&mode=driving&key=${GOOGLE_DIRECTIONS_API_KEY}`;
-    const res = await fetch(url);
-    const json = await res.json();
-    return json.status === "OK"
-      ? decodePolyline(json.routes[0].overview_polyline.points)
-      : null;
+    const { points } = await fetchDirectionsPolyline(origin, destination);
+    return points ? decodePolyline(points) : null;
   } catch (error) {
     return null;
   }

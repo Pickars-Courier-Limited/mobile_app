@@ -92,8 +92,8 @@ export function SupportHubSheet({ visible, onClose }: { visible: boolean; onClos
 
   return (
     <>
-      <AppBottomModal visible={visible} onClose={onClose}>
-        <ScrollView style={{ maxHeight: 620 }} showsVerticalScrollIndicator={false}>
+      <AppBottomModal visible={visible} onClose={onClose} scroll={false}>
+        <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} showsVerticalScrollIndicator={false}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <View style={[styles.hero, { backgroundColor: theme.primarySoft }]}>
               <Ionicons name="headset" size={22} color={theme.primary} />

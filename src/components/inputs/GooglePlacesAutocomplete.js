@@ -159,6 +159,7 @@ export const GooglePlacesAutocomplete = forwardRef((props, ref) => {
   const headersFor = () => ({ ...(usingDefaultBase() ? placesHeaders() : {}), ...getRequestHeaders(props.requestUrl) });
   const canFallBack = () => usingDefaultBase() && placesMode() === "direct";
 
+  const authRetryRef = useRef(false);
   useEffect(() => {
     primePlacesAuth();
   }, []);
@@ -530,9 +531,15 @@ export const GooglePlacesAutocomplete = forwardRef((props, ref) => {
         if (request.status !== 200) {
           console.warn(`[Places] autocomplete HTTP ${request.status} via ${placesMode()}`);
           if (canFallBack() && switchPlacesToProxy(`HTTP ${request.status}`)) requestRef.current(text);
+          // Signed-in token wasn't loaded yet (or was refreshed) → load it and retry once.
+          else if (request.status === 401 && !authRetryRef.current) {
+            authRetryRef.current = true;
+            primePlacesAuth().then(() => requestRef.current(text));
+          }
           return;
         }
         if (request.status === 200) {
+          authRetryRef.current = false;
           let responseJSON = {};
           try {
             responseJSON = JSON.parse(request.responseText);

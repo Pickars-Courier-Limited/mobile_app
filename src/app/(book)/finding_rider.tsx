@@ -1,4 +1,3 @@
-import { PostRideActions } from "@/components/rides/PostRideActions";
 import { openExternal } from "@/services/security/safeParams";
 import { GlassBackButton } from "@/components/ui/GlassBackButton";
 import { BlurBackdrop } from "@/components/modals/BlurBackdrop";
@@ -17,20 +16,36 @@ import {
   StatusBar,
   Dimensions,
   Animated,
+  BackHandler,
   Image,
   Linking,
   Modal,
   ScrollView,
   RefreshControl,
+  TextInput,
+  KeyboardAvoidingView,
+  Share,
+  ActivityIndicator,
 } from "react-native";
+import * as Clipboard from "expo-clipboard";
+import { ridesApi } from "@/services/api/rides.api";
+import { BaseUrl } from "@/config/env";
+import { useToast } from "@/contexts/ToastContext";
 import { useAppDispatch } from "@/store/hooks";
-import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useRouter, useLocalSearchParams, useFocusEffect, useNavigation } from "expo-router";
+import { finish as endLiveActivity, syncFromRide } from "@/services/liveActivity";
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { AppText } from "@/components/texts/AppText";
 import { cancelRide, getRideById } from "@/store/slices/rides";
-import { GOOGLE_DIRECTIONS_API_KEY, formatName } from "@/utils/route";
+import { formatName } from "@/utils/route";
+import { fetchDirectionsPolyline } from "@/services/maps/mapsApi";
+import { GlassIconButton } from "@/components/ui/GlassBackButton";
+import { SupportHubSheet } from "@/components/support/SupportHubSheet";
+import { ParcelPhotosSheet } from "@/components/rides/ParcelPhotosSheet";
+import { SupportComposeSheet } from "@/components/support/SupportComposeSheet";
+import { reviewApi, supportApi, apiMessage, apiCode } from "@/services/api/support.api";
 import { useSocket } from "@/contexts/SocketContext";
 import { useCall } from "@/contexts/CallContext";
 
@@ -72,6 +87,30 @@ const MONO_GRAY_500 = "#666666";
 const MONO_GRAY_100 = "#FFFFFF";
 const MONO_GRAY_50 = "#FFFFFF";
 const MONO_LINE = "#E5E5E5";
+
+const RATING_LABELS: Record<number, string> = {
+  1: "Poor",
+  2: "Fair",
+  3: "Good",
+  4: "Great",
+  5: "Excellent",
+};
+
+const QUICK_TAGS = [
+  "Fast delivery",
+  "Polite rider",
+  "Careful handling",
+  "Great communication",
+];
+
+const REPORT_REASONS = [
+  "Item damaged or missing",
+  "Rider was late",
+  "Wrong drop-off location",
+  "Unprofessional conduct",
+  "Overcharged or payment issue",
+  "Other issue",
+];
 
 const PHASE_STATUS_STYLES: Record<string, { bg: string; fg: string }> = {
   pairing: { bg: ACCENT_DIM, fg: ACCENT },
@@ -138,30 +177,24 @@ function decodePolyline(encoded: string): LatLng[] {
 async function fetchRoadRoute(
   origin: LatLng,
   destination: LatLng,
-  label: string
+  label: string,
 ): Promise<LatLng[] | null> {
   try {
-    const url =
-      `https://maps.googleapis.com/maps/api/directions/json` +
-      `?origin=${origin.latitude},${origin.longitude}` +
-      `&destination=${destination.latitude},${destination.longitude}` +
-      `&mode=driving&key=${GOOGLE_DIRECTIONS_API_KEY}`;
+    // Through the Pickars server (it holds the Google key).
+    const json = await fetchDirectionsPolyline(origin, destination);
 
-    const res = await fetch(url);
-    const json = await res.json();
-
-    if (json.status === "OK" && json.routes?.length) {
-      return decodePolyline(json.routes[0].overview_polyline.points);
+    if (json.points) {
+      return decodePolyline(json.points);
     }
 
     console.warn(
-      `[fetchRoadRoute:${label}] Directions API returned "${json.status}", falling back to straight line`
+      `[fetchRoadRoute:${label}] Directions API returned "${json.status}", falling back to straight line`,
     );
     return null;
   } catch (error) {
     console.warn(
       `[fetchRoadRoute:${label}] Directions API failed, falling back to straight line:`,
-      error
+      error,
     );
     return null;
   }
@@ -369,6 +402,7 @@ const BottomSheetModal = ({
         >
           <View style={sheetStyles.handle} />
 
+          <ScrollView style={sheetStyles.body} bounces={false} showsVerticalScrollIndicator={false}>
           <AppText
             size={18}
             weight="bold"
@@ -390,6 +424,7 @@ const BottomSheetModal = ({
           >
             {config.message}
           </AppText>
+          </ScrollView>
 
           <View style={sheetStyles.actions}>
             {config.actions.map((action, i) => {
@@ -416,7 +451,9 @@ const BottomSheetModal = ({
                   <AppText
                     size={15}
                     weight="bold"
-                    color={tc(isPrimary || isDestructive ? "#FFFFFF" : CARD_TEXT)}
+                    color={tc(
+                      isPrimary || isDestructive ? "#FFFFFF" : CARD_TEXT,
+                    )}
                   >
                     {action.label}
                   </AppText>
@@ -441,6 +478,8 @@ const sheetStyles = themedSheet({
   },
   sheet: {
     backgroundColor: "#FFFFFF",
+    // Never taller than 85% of the screen; bodies scroll, actions stay visible.
+    maxHeight: SCREEN_HEIGHT * 0.85,
     borderTopLeftRadius: RADIUS.xl,
     borderTopRightRadius: RADIUS.xl,
     paddingHorizontal: 24,
@@ -455,6 +494,7 @@ const sheetStyles = themedSheet({
     alignSelf: "center",
     marginBottom: 8,
   },
+  body: { flexGrow: 0, flexShrink: 1 },
   actions: {
     marginTop: 24,
   },
@@ -493,7 +533,7 @@ const ShimmerBlock = ({
 }) => {
   const shimmerAnim = useRef(new Animated.Value(0)).current;
   const [measuredWidth, setMeasuredWidth] = useState(
-    typeof width === "number" ? width : 200
+    typeof width === "number" ? width : 200,
   );
 
   useEffect(() => {
@@ -502,7 +542,7 @@ const ShimmerBlock = ({
         toValue: 1,
         duration: 1100,
         useNativeDriver: true,
-      })
+      }),
     );
     loop.start();
     return () => loop.stop();
@@ -566,19 +606,12 @@ const ReceiptCardSkeleton = () => (
     <View style={[styles.railRow, { marginTop: 22, marginBottom: 6 }]}>
       {[0, 1, 2, 3].map((i) => (
         <View key={i} style={styles.railItem}>
-          <View style={styles.railDotWrap}>
-            <ShimmerBlock width={9} height={9} borderRadius={4.5} />
-            {i < 3 && (
-              <View style={{ flex: 1, marginHorizontal: 4 }}>
-                <ShimmerBlock width={"100%"} height={1.5} borderRadius={1} />
-              </View>
-            )}
-          </View>
+          <ShimmerBlock width={22} height={22} borderRadius={11} />
           <ShimmerBlock
-            width={44}
+            width={48}
             height={9}
             borderRadius={3}
-            style={{ marginTop: 8 }}
+            style={{ marginTop: 10 }}
           />
         </View>
       ))}
@@ -650,8 +683,8 @@ const RadarPulse = ({ color }: { color: string }) => {
             duration: 1400,
             useNativeDriver: true,
           }),
-        ])
-      )
+        ]),
+      ),
     );
     animations.forEach((a) => a.start());
     return () => animations.forEach((a) => a.stop());
@@ -689,57 +722,87 @@ const RadarPulse = ({ color }: { color: string }) => {
   );
 };
 
+const PHASE_STEPS = ["Requested", "Assigned", "In transit", "Delivered"] as const;
+
+/** Progress rail: done = filled check, current = accent ring + label, upcoming = muted. */
 const PhaseRail = ({ phase }: { phase: Phase }) => {
+  const { isDark } = useTheme();
   const stepIndex =
-    phase === "pairing"
-      ? 0
-      : phase === "accepted"
-      ? 1
-      : phase === "started"
-      ? 2
-      : phase === "completed"
-      ? 3
-      : 0;
-  const labels = ["Requested", "Assigned", "In transit", "Delivered"];
+    phase === "accepted" ? 1 : phase === "started" ? 2 : phase === "completed" ? 3 : 0;
+  const allDone = phase === "completed";
+
+  const doneFill = isDark ? "#F5F5F5" : INK;
+  const doneMark = isDark ? INK : "#FFFFFF";
+  const track = isDark ? "rgba(255,255,255,0.14)" : "rgba(17,17,17,0.10)";
+  const upcomingBorder = isDark ? "rgba(255,255,255,0.28)" : "rgba(17,17,17,0.22)";
+  const nodeBg = isDark ? "#1C1C1E" : "#FFFFFF";
+  const labelDone = isDark ? "rgba(255,255,255,0.78)" : "rgba(17,17,17,0.72)";
+  const labelUpcoming = isDark ? "rgba(255,255,255,0.42)" : "rgba(17,17,17,0.40)";
+  const labelActive = isDark ? "#FFFFFF" : INK;
+  const pct = (stepIndex / (PHASE_STEPS.length - 1)) * 100;
 
   return (
-    <View style={styles.railRow}>
-      {labels.map((label, i) => {
-        const active = i === stepIndex;
-        const done = i < stepIndex;
-        return (
-          <View key={label} style={styles.railItem}>
-            <View style={styles.railDotWrap}>
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={`Delivery progress: ${PHASE_STEPS[stepIndex]}, step ${stepIndex + 1} of ${PHASE_STEPS.length}`}
+      style={styles.railWrap}
+    >
+      {/* track runs node-centre to node-centre */}
+      <View style={styles.railTrackBox} pointerEvents="none">
+        <View style={[styles.railTrack, { backgroundColor: track }]} />
+        <View
+          style={[
+            styles.railTrack,
+            { width: `${pct}%`, backgroundColor: allDone ? doneFill : ACCENT },
+          ]}
+        />
+      </View>
+      <View style={styles.railRow}>
+        {PHASE_STEPS.map((label, i) => {
+          const done = i < stepIndex || allDone;
+          const active = i === stepIndex && !allDone;
+          return (
+            <View key={label} style={styles.railItem}>
               <View
                 style={[
-                  styles.railDot,
-                  (done || active) && styles.railDotFilled,
-                  active && styles.railDotActive,
+                  styles.railNode,
+                  { backgroundColor: nodeBg, borderColor: upcomingBorder },
+                  done && { backgroundColor: doneFill, borderColor: doneFill },
+                  active && styles.railNodeActive,
                 ]}
-              />
-              {i < labels.length - 1 && (
-                <View
-                  style={[styles.railLine, done && styles.railLineFilled]}
-                />
+              >
+                {done ? (
+                  <Ionicons name="checkmark" size={13} color={doneMark} />
+                ) : active ? (
+                  <View style={styles.railActiveCore} />
+                ) : null}
+              </View>
+              <AppText
+                size={11}
+                weight={active ? "bold" : done ? "medium" : "regular"}
+                color={active ? labelActive : done ? labelDone : labelUpcoming}
+                numberOfLines={1}
+                style={{ marginTop: 8, textAlign: "center" }}
+              >
+                {label}
+              </AppText>
+              {active && (
+                <View style={[styles.railNow, { backgroundColor: isDark ? "rgba(255,59,48,0.18)" : "rgba(255,0,0,0.08)" }]}>
+                  <AppText size={9} weight="bold" color={ACCENT} style={{ letterSpacing: 0.6 }}>
+                    NOW
+                  </AppText>
+                </View>
               )}
             </View>
-            <AppText
-              size={10}
-              weight={active ? "bold" : "regular"}
-              color={tc(active ? CARD_TEXT : CARD_MUTED)}
-              style={{ marginTop: 6, textAlign: "center" }}
-            >
-              {label}
-            </AppText>
-          </View>
-        );
-      })}
+          );
+        })}
+      </View>
     </View>
   );
 };
 
 export default function FindingRider() {
-  const { isDark } = useTheme(); // re-render on theme change
+  const { isDark, theme } = useTheme(); // re-render on theme change
   const router = useRouter();
   const dispatch = useAppDispatch();
   const { startCall, canStartCall } = useCall();
@@ -749,6 +812,48 @@ export default function FindingRider() {
   const useSocketHere = params?.useSocketHere;
   const { socket } = useSocket();
   const shouldConnectSocket = useSocketHere === "YES";
+
+  // ---------- Back navigation ----------
+  // Arrived from the booking flow (delivery_locations → choose_an_option →
+  // here)? Then Back goes straight Home — never back into Choose Option or
+  // Delivery Locations. From anywhere else (Ride History, a notification…)
+  // Back is normal, falling back to Home when there's nothing behind.
+  const navigation = useNavigation();
+  const fromBooking = useMemo(() => {
+    if (params?.from === "booking") return true;
+    const routes: { name: string }[] = (navigation as any)?.getState?.()?.routes ?? [];
+    return routes.some((r) => /(^|\/)(choose_an_option|delivery_locations)$/.test(String(r.name)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const goBack = useCallback(() => {
+    if (fromBooking) {
+      const routes: { name: string }[] = (navigation as any)?.getState?.()?.routes ?? [];
+      if (routes.some((r) => /(^|\/)home$/.test(String(r.name)))) {
+        router.dismissTo("/(tabs)/home"); // pop back to the Home already in the stack
+      } else {
+        if (router.canDismiss()) router.dismissAll();
+        router.replace("/(tabs)/home");
+      }
+      return;
+    }
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/home");
+  }, [fromBooking, navigation, router]);
+
+  // Android hardware back follows the same rule while this screen is focused.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        goBack();
+        return true;
+      });
+      return () => sub.remove();
+    }, [goBack]),
+  );
+  // iOS swipe-back would step into Choose Option: turn it off for booking-flow arrivals.
+  useEffect(() => {
+    if (fromBooking) (navigation as any)?.setOptions?.({ gestureEnabled: false });
+  }, [fromBooking, navigation]);
 
   console.warn(shouldConnectSocket, "useSocketHereuseSocketHere");
   // Always the raw ride document — never the socket envelope. This is what
@@ -778,12 +883,102 @@ export default function FindingRider() {
     setSheetVisible(false);
   }, []);
 
+  // ---- Support (header button): Support hub or a report for this ride ----
+  const [supportHubOpen, setSupportHubOpen] = useState(false);
+  const [reportComposeOpen, setReportComposeOpen] = useState(false);
+
+  // ---- Post-ride Rating & Report state (built-in, no external wrapper) ----
+  const [rateOpen, setRateOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [ratingComment, setRatingComment] = useState("");
+  const [ratingSubmitted, setRatingSubmitted] = useState(false);
+  const [submittingRate, setSubmittingRate] = useState(false);
+  const [selectedReason, setSelectedReason] = useState<string>(
+    REPORT_REASONS[0],
+  );
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportSubmitted, setReportSubmitted] = useState(false);
+  const [submittingReport, setSubmittingReport] = useState(false);
+
+  const rateSlide = useRef(new Animated.Value(0)).current;
+  const rateBackdrop = useRef(new Animated.Value(0)).current;
+  const reportSlide = useRef(new Animated.Value(0)).current;
+  const reportBackdrop = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(rateBackdrop, {
+        toValue: rateOpen ? 1 : 0,
+        duration: rateOpen ? 220 : 180,
+        useNativeDriver: true,
+      }),
+      rateOpen
+        ? Animated.spring(rateSlide, {
+            toValue: 1,
+            useNativeDriver: true,
+            tension: 65,
+            friction: 11,
+          })
+        : Animated.timing(rateSlide, {
+            toValue: 0,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+    ]).start();
+  }, [rateOpen, rateBackdrop, rateSlide]);
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(reportBackdrop, {
+        toValue: reportOpen ? 1 : 0,
+        duration: reportOpen ? 220 : 180,
+        useNativeDriver: true,
+      }),
+      reportOpen
+        ? Animated.spring(reportSlide, {
+            toValue: 1,
+            useNativeDriver: true,
+            tension: 65,
+            friction: 11,
+          })
+        : Animated.timing(reportSlide, {
+            toValue: 0,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+    ]).start();
+  }, [reportOpen, reportBackdrop, reportSlide]);
+
+  const toggleTag = (tag: string) => {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
+    );
+  };
+
   // ---- The five explicit, mutually-exclusive state booleans ----
   const [isPairing, setIsPairing] = useState<boolean>(true);
   const [isAccepted, setIsAccepted] = useState<boolean>(false);
   const [isStarted, setIsStarted] = useState<boolean>(false);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
   const [isCancelled, setIsCancelled] = useState<boolean>(false);
+
+  // One rating per ride: show "Rider rated" if this customer already rated it.
+  useEffect(() => {
+    if (!rideId || !isCompleted) return;
+    reviewApi
+      .get(rideId)
+      .then((r) => {
+        if (r?.mine) {
+          setRating(r.mine.rating);
+          setRatingSubmitted(true);
+        }
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rideId, isCompleted]);
+
 
   // Local-only: true once the pairing countdown has run out with no
   // acceptance yet. Reset to false the moment we retry or leave pairing.
@@ -800,7 +995,7 @@ export default function FindingRider() {
 
   const [secondsElapsed, setSecondsElapsed] = useState(0);
   const [routeSegments, setRouteSegments] = useState<Record<string, LatLng[]>>(
-    {}
+    {},
   );
 
   // No fade on phase change — prevents the blink/flash after data loads.
@@ -855,7 +1050,7 @@ export default function FindingRider() {
           duration: 700,
           easing: undefined,
           useNativeDriver: true,
-        })
+        }),
       );
       loop.start();
       return () => loop.stop();
@@ -875,6 +1070,10 @@ export default function FindingRider() {
   };
 
   const dropoffs = rideDetails?.deliveryDropoff || [];
+  // Several pickups → one drop-off (deliveryMode "multi_pickup"); `pickup` mirrors pickups[0].
+  const pickupList: any[] =
+    Array.isArray(rideDetails?.pickups) && rideDetails.pickups.length ? rideDetails.pickups : [pickupData];
+  const isMultiPickup = rideDetails?.deliveryMode === "multi_pickup" && pickupList.length > 1;
 
   const riderSource: RiderInfo | null =
     acceptedRider ?? rideDetails?.rider ?? null;
@@ -894,7 +1093,7 @@ export default function FindingRider() {
   const riderDisplayName =
     riderSource?.driverName ||
     `${formatName(riderSource?.firstName ?? "Your")} ${formatName(
-      riderSource?.lastName ?? "rider"
+      riderSource?.lastName ?? "rider",
     )}`;
 
   // ---- Shared fetch — used by the initial focus-effect load, pull-to-
@@ -926,14 +1125,14 @@ export default function FindingRider() {
           setRideFlags(flags);
         })
         .catch((error: any) =>
-          console.error("[FindingRider] Error fetching ride:", error)
+          console.error("[FindingRider] Error fetching ride:", error),
         )
         .finally(() => {
           hasLoadedOnceRef.current = true;
           if (!silent) setInitialLoading(false);
         });
     },
-    [rideId, setRideFlags, dispatch]
+    [rideId, setRideFlags, dispatch],
   );
 
   // ---- Initial REST fetch — runs on focus ----
@@ -947,7 +1146,7 @@ export default function FindingRider() {
       return () => {
         // Cleanup logic (if any) goes here
       };
-    }, [fetchRideData])
+    }, [fetchRideData]),
   );
 
   // ---- Manual refresh — used by both pull-to-refresh and the refresh icon ----
@@ -993,21 +1192,6 @@ export default function FindingRider() {
       if (data?.error) console.log("[FindingRider] joinedRide error:", data);
     };
 
-    // FIX: the backend emits `rideBooked` with a FLAT envelope like
-    // `{ ride, rider, startRide: true, endRide: true, cancelRide: true, ... }`.
-    // The nested, correctly-shaped ride document (with
-    // `endRide.isEnded` / `startRide.isStarted` / `cancelRide.isCancelled`)
-    // lives at `data.ride`, NOT at the top level of `data` itself.
-    //
-    // The previous code called `resolveFlagsFromRideDoc(data)` — passing the
-    // flat envelope instead of `data.ride`. Because `data.endRide` /
-    // `data.cancelRide` are plain booleans on several events (`startRide`,
-    // `endRide`, `cancelRide`), reading `.isEnded` / `.isCancelled` off of a
-    // boolean silently evaluates to `undefined`, so `resolveFlagsFromRideDoc`
-    // always fell through to "still pairing" and the UI never advanced past
-    // whatever phase it was already in — until the next full REST refresh
-    // happened to reconcile it via `fetchRideData`, which does pass the real
-    // ride document.
     const onRideBooked = (data: any) => {
       if (data?.ride) setRideDetails(data.ride);
 
@@ -1019,8 +1203,6 @@ export default function FindingRider() {
         setAcceptedRider(null);
       }
 
-      // `rejoin_ride` also sends `closestRiders` for the pairing copy —
-      // pick it up if present so "Matching with N riders nearby" is accurate.
       if (Array.isArray(data?.closestRiders)) {
         setNearbyCount(data.closestRiders.length);
       }
@@ -1057,56 +1239,232 @@ export default function FindingRider() {
     };
   }, [socket, rideId, setRideFlags, showSheet]);
 
-  // ---- Real road-following routes ----
-  const routeKey = useMemo(() => {
-    const round = (n: number) => Math.round(n * 10000) / 10000;
-    const dropKey = dropoffs
-      .map(
-        (d: any) => `${round(d.deliveryLatitude)},${round(d.deliveryLongitude)}`
-      )
-      .join("|");
-    const riderKey = riderLoc
-      ? `${round(riderLoc.latitude)},${round(riderLoc.longitude)}`
-      : "";
-    return `${round(pickup.latitude)},${round(
-      pickup.longitude
-    )}__${dropKey}__${riderKey}`;
-  }, [pickup.latitude, pickup.longitude, dropoffs, riderLoc]);
+  // ---- Live ETA from the server (rideEta) ----------------------------
+  // The server owns the rider's position, so it is the only place that can
+  // work out "8 minutes to the pickup" and the two proximity stages
+  // (at_pickup / arriving). It emits into this ride's room on every rider
+  // location update; we keep the latest here and feed it to both the Live
+  // Activity and the on-screen ETA, so the card and the screen can never
+  // disagree.
+  const [liveEta, setLiveEta] = useState<{
+    etaMinutes: number | null;
+    stage: string | null;
+    target: "pickup" | "dropoff" | null;
+  }>({ etaMinutes: null, stage: null, target: null });
 
   useEffect(() => {
-    let cancelled = false;
-
-    const loadRoutes = async () => {
-      const entries: [string, LatLng[]][] = [];
-
-      for (let i = 0; i < dropoffs.length; i++) {
-        const dest = {
-          latitude: dropoffs[i].deliveryLatitude,
-          longitude: dropoffs[i].deliveryLongitude,
-        };
-        const key = `pickup-drop-${i}`;
-        const road = await fetchRoadRoute(pickup, dest, key);
-        entries.push([key, road ?? [pickup, dest]]);
-      }
-
-      if (riderLoc) {
-        const road = await fetchRoadRoute(riderLoc, pickup, "rider-pickup");
-        entries.push(["rider-pickup", road ?? [riderLoc, pickup]]);
-      }
-
-      if (!cancelled) {
-        setRouteSegments((prev) => ({
-          ...prev,
-          ...Object.fromEntries(entries),
-        }));
-      }
+    if (!socket || !rideId) return;
+    const onEta = (p: any) => {
+      if (!p || String(p.rideId) !== String(rideId)) return;
+      const minutes = Number(p.etaMinutes);
+      setLiveEta({
+        etaMinutes: Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : null,
+        stage: typeof p.stage === "string" ? p.stage : null,
+        target: p.target === "pickup" || p.target === "dropoff" ? p.target : null,
+      });
     };
+    socket.on("rideEta", onEta);
+    return () => {
+      socket.off("rideEta", onEta);
+    };
+  }, [socket, rideId]);
 
-    loadRoutes();
+  // A finished ride has no ETA; clear it so no stale "4 min" lingers.
+  useEffect(() => {
+    if (phase === "completed" || phase === "cancelled") {
+      setLiveEta({ etaMinutes: null, stage: null, target: null });
+    }
+  }, [phase]);
+
+  const etaOverride =
+    liveEta.stage === "at_pickup" || liveEta.stage === "arriving" ? liveEta.stage : null;
+
+  /** One short line for the rider card: proximity first, else the ETA. */
+  const etaStatusLine = useMemo(() => {
+    if (liveEta.stage === "at_pickup") return "At your pickup now";
+    if (liveEta.stage === "arriving") return "Arriving at the drop-off";
+    if (!liveEta.etaMinutes) return null;
+    const where = liveEta.target === "dropoff" ? "to drop-off" : "to pickup";
+    return `${liveEta.etaMinutes} min ${where}`;
+  }, [liveEta]);
+
+  // ---- iOS Live Activity: keep the Lock Screen / Dynamic Island card in
+  // step with this screen ------------------------------------------------
+  // Every source of truth on this screen funnels into rideDetails + the
+  // derived phase, so one effect covers the REST fetch, every socket event,
+  // pull-to-refresh and the local search timeout. The service drops identical
+  // content, so re-renders cost nothing.
+  //
+  // The searching counter is bucketed to 15 s on purpose: iOS budgets Live
+  // Activity updates, and a per-second countdown would spend that budget
+  // before a rider ever accepts. (The ETA, once a rider is assigned, keeps
+  // ticking in the widget itself from `etaAt` — no updates needed at all.)
+  const searchBucket = Math.floor(secondsElapsed / 15) * 15;
+  useEffect(() => {
+    if (Platform.OS !== "ios" || !rideDetails?._id) return;
+    syncFromRide(rideDetails, {
+      searchSeconds: phase === "pairing" ? searchBucket : null,
+      ridersNearby: nearbyCount || null,
+      etaMinutes: liveEta.etaMinutes,
+      stageOverride: etaOverride,
+      timedOut,
+    }).catch(() => undefined);
+  }, [rideDetails, phase, searchBucket, nearbyCount, timedOut, liveEta.etaMinutes, etaOverride]);
+
+  // ---- Parcel photos the rider takes at pickup (live, up to 5) ----
+  const [photoViewer, setPhotoViewer] = useState<number | null>(null);
+  const [photosSheet, setPhotosSheet] = useState(false);
+
+  // Paid from the web tracking page / another device → refresh the ride (shows Paid).
+  useEffect(() => {
+    if (!socket || !rideId) return;
+    const onPaid = (p: { rideId?: string }) => {
+      if (p?.rideId && String(p.rideId) !== String(rideId)) return;
+      fetchRideData({ silent: true });
+    };
+    socket.on("ridePaid", onPaid);
+    return () => {
+      socket.off("ridePaid", onPaid);
+    };
+  }, [socket, rideId, fetchRideData]);
+
+  // ---------- Delivery PIN (sender only) + shareable live tracking ----------
+  const toast = useToast();
+  const pinRequired = !!rideDetails?.deliveryPin?.required;
+  const [pinInfo, setPinInfo] = useState<{ code: string | null; verified: boolean; bypassed?: boolean } | null>(null);
+  const [pinError, setPinError] = useState(false);
+  const [sharingLink, setSharingLink] = useState(false);
+  useEffect(() => {
+    if (!rideId || !pinRequired) return;
+    let alive = true;
+    ridesApi
+      .deliveryPin(rideId)
+      .then((p) => alive && (setPinInfo(p), setPinError(false)))
+      .catch(() => alive && setPinError(true));
+    return () => {
+      alive = false;
+    };
+  }, [rideId, pinRequired, isCompleted]);
+
+  const copyPin = async () => {
+    if (!pinInfo?.code) return;
+    try {
+      await Clipboard.setStringAsync(pinInfo.code);
+      toast.addToast("Keep it secret — share it only when the package is handed over.", "success", "PIN copied");
+    } catch {
+      toast.addToast("Couldn't copy the PIN.", "error", "Copy failed");
+    }
+  };
+  const sharePin = async () => {
+    if (!pinInfo?.code) return;
+    try {
+      await Share.share({
+        message: `Your Pickars Delivery PIN is ${pinInfo.code}. Keep it secret — only tell it to the Pickars rider after the package is safely in your hands, never before.`,
+      });
+    } catch {
+      /* user dismissed */
+    }
+  };
+  const shareTracking = async () => {
+    if (!rideId || sharingLink) return;
+    setSharingLink(true);
+    try {
+      const { url } = await ridesApi.trackingLink(rideId);
+      // Dev builds talk to your local server: its link only opens on pickars.com if that
+      // server uses the SAME database as the API the website reads (NEXT_PUBLIC_API_URL).
+      if (__DEV__ && !/pickars\.dev/i.test(BaseUrl)) {
+        console.warn(`[track] Link created on ${BaseUrl} — it opens on the website only if this server shares the production database.`);
+      }
+      await Share.share(
+        Platform.OS === "ios"
+          ? { message: "Track my Pickars delivery live:", url }
+          : { message: `Track my Pickars delivery live: ${url}` },
+      );
+    } catch (e: any) {
+      if (e?.response || e?.message === "Network Error") {
+        toast.addToast(apiMessage(e, "Couldn't create a tracking link. Try again."), "error", "Share failed");
+      }
+    } finally {
+      setSharingLink(false);
+    }
+  };
+  useEffect(() => {
+    if (!socket || !rideId) return;
+    const onPhotos = (data: any) => {
+      if (!data || String(data.rideId) !== String(rideId) || !Array.isArray(data.pickupPhotos)) return;
+      setRideDetails((prev: any) =>
+        prev ? { ...prev, pickupPhotos: data.pickupPhotos, pickupPhoto: data.pickupPhotos[0] ?? null } : prev,
+      );
+    };
+    socket.on("pickupPhotosUpdated", onPhotos);
+    return () => {
+      socket.off("pickupPhotosUpdated", onPhotos);
+    };
+  }, [socket, rideId]);
+
+  // ---- Real road-following routes (along the streets, via the Pickars server) ----
+  // Delivery legs chained in visiting order: pickup 1 → pickup 2 … → drop-off 1 → drop-off 2 …
+  // (one leg per pair, so multi-pickup and multi-drop-off both follow the real route).
+  // The rider's own leg goes to the first pickup until the ride starts, then to the
+  // first drop-off; it's refetched only when the rider moves ~100 m (not every GPS tick).
+  const validLL = (lat: any, lng: any) =>
+    Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && !(Number(lat) === 0 && Number(lng) === 0);
+  const stopPoints: LatLng[] = useMemo(
+    () => [
+      ...pickupList
+        .filter((p: any) => validLL(p?.pickupLatitude, p?.pickupLongitude))
+        .map((p: any) => ({ latitude: Number(p.pickupLatitude), longitude: Number(p.pickupLongitude) })),
+      ...dropoffs
+        .filter((d: any) => validLL(d?.deliveryLatitude, d?.deliveryLongitude))
+        .map((d: any) => ({ latitude: Number(d.deliveryLatitude), longitude: Number(d.deliveryLongitude) })),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [JSON.stringify(pickupList.map((p: any) => [p?.pickupLatitude, p?.pickupLongitude])), JSON.stringify(dropoffs.map((d: any) => [d?.deliveryLatitude, d?.deliveryLongitude]))],
+  );
+  const stopsKey = stopPoints.map((p) => `${p.latitude.toFixed(5)},${p.longitude.toFixed(5)}`).join("|");
+  const firstPickupCount = pickupList.filter((p: any) => validLL(p?.pickupLatitude, p?.pickupLongitude)).length;
+  const riderTarget: LatLng | null = isStarted ? stopPoints[firstPickupCount] ?? null : stopPoints[0] ?? null;
+  const showRiderLeg = !!riderLoc && !!riderTarget && !isCompleted && !isCancelled && (isAccepted || isStarted);
+  const riderLegKey = showRiderLeg
+    ? `${riderLoc!.latitude.toFixed(3)},${riderLoc!.longitude.toFixed(3)}>${riderTarget!.latitude.toFixed(5)},${riderTarget!.longitude.toFixed(5)}`
+    : "";
+
+  const [legSegments, setLegSegments] = useState<Record<string, LatLng[]>>({});
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const entries: [string, LatLng[]][] = [];
+      for (let i = 0; i < stopPoints.length - 1; i++) {
+        const a = stopPoints[i];
+        const b = stopPoints[i + 1];
+        const road = await fetchRoadRoute(a, b, `leg-${i}`);
+        entries.push([`leg-${i}`, road ?? [a, b]]);
+      }
+      if (!cancelled) setLegSegments(Object.fromEntries(entries));
+    })();
     return () => {
       cancelled = true;
     };
-  }, [routeKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stopsKey]);
+
+  useEffect(() => {
+    if (!riderLegKey) {
+      setRouteSegments({});
+      return;
+    }
+    let cancelled = false;
+    const from = riderLoc!;
+    const to = riderTarget!;
+    (async () => {
+      const road = await fetchRoadRoute(from, to, "rider");
+      if (!cancelled) setRouteSegments({ "rider-leg": road ?? [from, to] });
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [riderLegKey]);
 
   const secondsLeft = Math.max(SEARCH_TIMEOUT_SECONDS - secondsElapsed, 0);
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
@@ -1128,14 +1486,18 @@ export default function FindingRider() {
       });
       return;
     }
-    openExternal(`tel:${phoneNumber}`).then((ok) => { if (!ok) throw new Error('invalid phone'); }).catch((error) =>
-      console.error(`[FindingRider] failed to open dialer for ${who}:`, error)
-    );
+    openExternal(`tel:${phoneNumber}`)
+      .then((ok) => {
+        if (!ok) throw new Error("invalid phone");
+      })
+      .catch((error) =>
+        console.error(
+          `[FindingRider] failed to open dialer for ${who}:`,
+          error,
+        ),
+      );
   };
 
-  // "Message" routes into the in-app messaging screen, carrying the ride id
-  // plus the rider's own identifying fields so the chat screen knows
-  // exactly who it's talking to.
   const handleMessageRider = () => {
     if (!rideId) return;
     router.push({
@@ -1151,12 +1513,8 @@ export default function FindingRider() {
     });
   };
 
-  // Call button → choose in-app (WebRTC) call or the phone dialer.
   const callInApp = () => {
-    if (!rideId || !canStartCall) return; // a call is already on screen
-    // startCall waits for the call service (reconnecting if needed); if it
-    // really can't be reached it shows "In-app calling unavailable" with a
-    // Call-phone-number / Message fallback. Offline riders get their own message.
+    if (!rideId || !canStartCall) return;
     startCall({
       rideId,
       peerName: riderDisplayName,
@@ -1168,23 +1526,21 @@ export default function FindingRider() {
 
   const handleCallRider = () =>
     !inAppCallsEnabled
-      ? callNumber(riderSource?.phoneNumber, "Rider") // admin switched in-app calls off
+      ? callNumber(riderSource?.phoneNumber, "Rider")
       : showSheet({
-      title: `Call ${riderDisplayName}`,
-      message: "In-app calls are free over data. Phone calls use your airtime.",
-      actions: [
-        { label: "Call in app", variant: "primary", onPress: callInApp },
-        {
-          label: "Call phone number",
-          variant: "secondary",
-          onPress: () => callNumber(riderSource?.phoneNumber, "Rider"),
-        },
-      ],
-    });
+          title: `Call ${riderDisplayName}`,
+          message:
+            "In-app calls are free over data. Phone calls use your airtime.",
+          actions: [
+            { label: "Call in app", variant: "primary", onPress: callInApp },
+            {
+              label: "Call phone number",
+              variant: "secondary",
+              onPress: () => callNumber(riderSource?.phoneNumber, "Rider"),
+            },
+          ],
+        });
 
-  // Pay row — shows the ride total, and on tap routes to the payment
-  // web-view, passing the ride id so the webview knows which ride/invoice
-  // to charge for.
   const handlePay = () => {
     if (!rideId) {
       showSheet({
@@ -1215,10 +1571,6 @@ export default function FindingRider() {
     });
   };
 
-  // The ONLY place a ride can be cancelled from. Client-side guarded to
-  // isPairing, and the backend guards it again independently — so even a
-  // stale button press or a race with an in-flight acceptance can't sneak
-  // a cancellation through.
   const performCancel = useCallback(() => {
     if (!isPairing) {
       showSheet({
@@ -1243,6 +1595,15 @@ export default function FindingRider() {
     dispatch(cancelRide(rideId) as any)
       .then((response: any) => {
         if (response?.payload?.success === true) {
+          // Take the Live Activity down here too: the server's "cancelled"
+          // broadcast can arrive after this screen is gone, and a card left
+          // on the Lock Screen would keep saying "Finding you a rider".
+          endLiveActivity(rideId, {
+            stage: "cancelled",
+            headline: "Delivery cancelled",
+            detail: "You cancelled this delivery",
+            updatedAt: Date.now(),
+          }).catch(() => undefined);
           router.replace("/(tabs)/home");
         } else {
           showSheet({
@@ -1322,13 +1683,6 @@ export default function FindingRider() {
     if (socket && rideId) socket.emit("joinRide", rideId);
   };
 
-  // FIX: this previously navigated with an empty `params` object, so
-  // ReceiptScreen's `JSON.parse(rideData as string)` received `undefined`
-  // and blew up / rendered every field as "N/A". ReceiptScreen expects a
-  // `rideData` param containing the JSON-stringified ride document (it
-  // reads trackingId, totalPrice, paid, customer, pickup, deliveryDropoff,
-  // createdAt straight off of it) — so we now pass `rideDetails`, the same
-  // raw ride document already used everywhere else on this screen.
   const handleViewReceipt = () => {
     if (!rideId) {
       showSheet({
@@ -1366,6 +1720,62 @@ export default function FindingRider() {
         rideData: JSON.stringify(rideDetails),
       },
     });
+  };
+
+  const handleSaveRating = async () => {
+    if (rating < 1 || submittingRate) return;
+    setSubmittingRate(true);
+    try {
+      const comment = [
+        selectedTags.length > 0 ? selectedTags.join(", ") : "",
+        ratingComment.trim(),
+      ]
+        .filter(Boolean)
+        .join(" — ");
+
+      if (!rideId) return;
+      // Saved on the server (one rating per side per finished ride).
+      await reviewApi.submit(rideId, rating, comment);
+      setRatingSubmitted(true);
+      setRateOpen(false);
+    } catch (e: any) {
+      if (apiCode(e) === "ALREADY_REVIEWED") {
+        setRatingSubmitted(true);
+        setRateOpen(false);
+      }
+      showSheet({
+        title: apiCode(e) === "ALREADY_REVIEWED" ? "Already rated" : "Couldn't save rating",
+        message: apiMessage(e, "Please check your connection and try again."),
+        actions: [{ label: "Got it", variant: "primary", onPress: () => {} }],
+      });
+    } finally {
+      setSubmittingRate(false);
+    }
+  };
+
+  const handleSaveReport = async () => {
+    if (!selectedReason || submittingReport) return;
+    setSubmittingReport(true);
+    try {
+      if (!rideId) return;
+      // Creates a "Report ride" support ticket (support admins are notified).
+      await supportApi.create({
+        category: "report_ride",
+        rideId,
+        reason: selectedReason,
+        message: reportDetails.trim() || selectedReason,
+      });
+      setReportSubmitted(true);
+      setReportOpen(false);
+    } catch (e: any) {
+      showSheet({
+        title: "Couldn't send report",
+        message: apiMessage(e, "Please check your connection and try again."),
+        actions: [{ label: "Got it", variant: "primary", onPress: () => {} }],
+      });
+    } finally {
+      setSubmittingReport(false);
+    }
   };
 
   const ctaConfig: Record<
@@ -1432,13 +1842,31 @@ export default function FindingRider() {
   const showRiderCard =
     (isAccepted || isStarted || isCompleted) && !!riderSource;
 
-    const {theme} = useTheme()
+  const sheetSurface = modalColors(isDark).surface;
+
+  const rateTranslateY = rateSlide.interpolate({
+    inputRange: [0, 1],
+    outputRange: [420, 0],
+  });
+
+  const reportTranslateY = reportSlide.interpolate({
+    inputRange: [0, 1],
+    outputRange: [460, 0],
+  });
+
+  const trackingCode = (rideDetails as any)?.trackingCode ?? null;
+
+  const pickupPhotos: { id?: string; url: string; uploadedAt?: string }[] =
+    Array.isArray(rideDetails?.pickupPhotos) && rideDetails.pickupPhotos.length
+      ? rideDetails.pickupPhotos
+      : rideDetails?.pickupPhoto?.url
+        ? [rideDetails.pickupPhoto]
+        : [];
+
   return (
     <View style={styles.container}>
       <StatusBar
         barStyle={isDark ? "light-content" : "dark-content"}
-        translucent
-        backgroundColor="transparent"
       />
 
       <MapView
@@ -1448,12 +1876,30 @@ export default function FindingRider() {
         customMapStyle={isDark ? DARK_MAP_STYLE : LIGHT_MAP_STYLE}
         userInterfaceStyle={isDark ? "dark" : "light"}
       >
-        {/* Pickup marker */}
-        <Marker coordinate={pickup} anchor={{ x: 0.5, y: 0.5 }}>
-          <View style={styles.pickupDot}>
-            <Ionicons name="location" size={14} color={tc("#FFFFFF")} />
-          </View>
-        </Marker>
+        {/* Pickup marker(s) */}
+        {isMultiPickup ? (
+          pickupList
+            .filter((p: any) => p?.pickupLatitude && p?.pickupLongitude)
+            .map((p: any, i: number) => (
+              <Marker
+                key={`pick-${i}`}
+                coordinate={{ latitude: p.pickupLatitude, longitude: p.pickupLongitude }}
+                anchor={{ x: 0.5, y: 0.5 }}
+              >
+                <View style={styles.pickupDot}>
+                  <AppText size={11} weight="bold" color={tc("#FFFFFF")}>
+                    {i + 1}
+                  </AppText>
+                </View>
+              </Marker>
+            ))
+        ) : (
+          <Marker coordinate={pickup} anchor={{ x: 0.5, y: 0.5 }}>
+            <View style={styles.pickupDot}>
+              <Ionicons name="location" size={14} color={tc("#FFFFFF")} />
+            </View>
+          </Marker>
+        )}
 
         {/* Dropoff markers */}
         {dropoffs.map((d: any, i: number) => (
@@ -1481,7 +1927,7 @@ export default function FindingRider() {
         )}
 
         {/* Road routes */}
-        {Object.entries(routeSegments).map(([key, coords]) => (
+        {Object.entries({ ...legSegments, ...routeSegments }).map(([key, coords]) => (
           <Polyline
             key={key}
             coordinates={coords}
@@ -1499,7 +1945,26 @@ export default function FindingRider() {
         pointerEvents="none"
       />
 
-      <GlassBackButton style={styles.backBtn} />
+      <GlassBackButton style={styles.backBtn} onPress={goBack} />
+
+      {/* Support — Support centre or report this ride */}
+      <GlassIconButton
+        icon="headset-outline"
+        label="Support"
+        style={styles.supportBtn}
+        onPress={() =>
+          showSheet({
+            title: "Need help with this ride?",
+            message: trackingCode
+              ? `Order #${trackingCode}. Report a problem with this ride or open the Support centre.`
+              : "Report a problem with this ride or open the Support centre.",
+            actions: [
+              { label: "Report this ride", variant: "primary", onPress: () => setReportComposeOpen(true) },
+              { label: "Support centre", variant: "secondary", onPress: () => setSupportHubOpen(true) },
+            ],
+          })
+        }
+      />
 
       <Animated.View
         style={[
@@ -1550,7 +2015,11 @@ export default function FindingRider() {
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Animated.View style={{ transform: [{ rotate: spin }] }}>
-                      <Ionicons name="refresh" size={16} color={tc(CARD_TEXT)} />
+                      <Ionicons
+                        name="refresh"
+                        size={16}
+                        color={tc(CARD_TEXT)}
+                      />
                     </Animated.View>
                   </Pressable>
 
@@ -1594,7 +2063,11 @@ export default function FindingRider() {
                 />
               }
             >
-              <AppText size={13} color={tc(CARD_MUTED)} style={{ marginTop: 6 }}>
+              <AppText
+                size={13}
+                color={tc(CARD_MUTED)}
+                style={{ marginTop: 6 }}
+              >
                 {PHASE_DESCRIPTION[phase]}
               </AppText>
               {(isPairing || isAccepted || isStarted || isCompleted) && (
@@ -1736,50 +2209,159 @@ export default function FindingRider() {
               )}
 
               {!!rideDetails && (
-                <View style={{ flexDirection: "row", marginBottom: 12 }}>
-                  <TrackingCode ride={rideDetails} onDark />
-                </View>
-              )}
-
-              {(isCompleted || isCancelled) && !!rideId && (
-                <View style={{ marginBottom: 14 }}>
-                  <PostRideActions
-                    rideId={rideId}
-                    completed={!!isCompleted}
-                    peerName={riderDisplayName}
-                    trackingCode={(rideDetails as any)?.trackingCode ?? null}
-                    onDark
-                  />
-                </View>
-              )}
-
-              {showRiderCard && (
-                <View>
-                  <View style={styles.riderRow}>
-                    <Image
-                      source={riderImageSource}
-                      style={styles.riderAvatar}
-                    />
-                    <View style={{ flex: 1, marginLeft: 14 }}>
-                      <AppText size={17} weight="bold" color={tc("#fff")}>
-                        {riderDisplayName}
-                      </AppText>
-                      {riderSource?.plateNumber && (
-                        <View style={{ marginTop: 2 }}>
-                          <AppText
-                            size={12}
-                            weight="bold"
-                            color={tc("#fff")}
-                            style={styles.monoText}
-                          >
-                            {riderSource.plateNumber}
-                          </AppText>
-                        </View>
+                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                  <TrackingCode ride={rideDetails} />
+                  {!isCancelled && !isCompleted && (
+                    <Pressable
+                      onPress={shareTracking}
+                      disabled={sharingLink}
+                      style={({ pressed }) => [pinStyles.shareChip, { opacity: pressed || sharingLink ? 0.7 : 1, backgroundColor: tbg(INK, "INK") }]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Share live tracking"
+                    >
+                      {sharingLink ? (
+                        <ActivityIndicator size="small" color={tc("#FFFFFF")} />
+                      ) : (
+                        <Ionicons name="share-social-outline" size={15} color={tc("#FFFFFF")} />
                       )}
-                    </View>
+                      <AppText size={12.5} weight="bold" color={tc("#FFFFFF")}>
+                        Share live tracking
+                      </AppText>
+                    </Pressable>
+                  )}
+                </View>
+              )}
 
-                    {/* Chat & calls close when the ride ends (server enforces too). */}
-                    {!isCompleted && !isCancelled && (
+              {/* Delivery PIN — only the sender sees it; the receiver gives it to the rider */}
+              {pinRequired && !isCancelled && (
+                <View style={monoReceipt.summaryContainer}>
+                  <View style={monoReceipt.receiptHeader}>
+                    <AppText size={13} weight="bold" color={tc(MONO_INK)} style={[monoReceipt.monoText, { letterSpacing: 1.5 }]}>
+                      DELIVERY PIN
+                    </AppText>
+                    <Ionicons
+                      name={pinInfo?.verified || isCompleted ? "shield-checkmark" : "keypad-outline"}
+                      size={20}
+                      color={tc(MONO_INK)}
+                    />
+                  </View>
+                  <View style={monoReceipt.dashedRule} />
+                  <View style={{ paddingHorizontal: 20, paddingVertical: 14 }}>
+                    {pinInfo?.code ? (
+                      <>
+                        <View style={pinStyles.digits} accessibilityLabel={`Delivery PIN ${pinInfo.code.split("").join(" ")}`}>
+                          {pinInfo.code.split("").map((d, i) => (
+                            <View key={i} style={[pinStyles.digitBox, { borderColor: tbd(MONO_INK), backgroundColor: tbg(MONO_GRAY_100) }]}>
+                              <AppText size={26} weight="bold" color={tc(MONO_INK)} style={monoReceipt.monoText}>
+                                {d}
+                              </AppText>
+                            </View>
+                          ))}
+                        </View>
+                        <AppText size={12.5} color={tc(MONO_GRAY_500)} style={{ marginTop: 10, textAlign: "center" }}>
+                          {isCompleted || pinInfo.verified
+                            ? pinInfo.bypassed
+                              ? "Completed without the PIN (approved by Pickars)."
+                              : "PIN confirmed — delivered to the right person."
+                            : "The rider must enter this PIN to complete the delivery. Riders never see it."}
+                        </AppText>
+                        {!isCompleted && !pinInfo.verified && (
+                          <View
+                            style={[
+                              pinStyles.secretNotice,
+                              {
+                                backgroundColor: isDark ? "rgba(255,159,10,0.14)" : "#FFF7E6",
+                                borderColor: isDark ? "rgba(255,159,10,0.45)" : "#F5C26B",
+                              },
+                            ]}
+                            accessibilityRole="alert"
+                          >
+                            <Ionicons name="lock-closed" size={16} color={isDark ? "#FFB340" : "#9A5B00"} style={{ marginTop: 1 }} />
+                            <View style={{ flex: 1 }}>
+                              <AppText size={13} weight="bold" color={isDark ? "#FFD08A" : "#7A4800"}>
+                                Keep this PIN secret
+                              </AppText>
+                              <AppText size={12.5} color={isDark ? "#F5DDB5" : "#7A4800"} style={{ marginTop: 2 }}>
+                                Only share it with the rider — or let your receiver share it — once the package is safely handed over. Never give it out in advance.
+                              </AppText>
+                            </View>
+                          </View>
+                        )}
+                        {!isCompleted && !pinInfo.verified && (
+                          <View style={pinStyles.actions}>
+                            <Pressable
+                              onPress={copyPin}
+                              style={({ pressed }) => [pinStyles.actionBtn, { borderColor: tbd(MONO_INK), opacity: pressed ? 0.7 : 1 }]}
+                              accessibilityRole="button"
+                              accessibilityLabel="Copy Delivery PIN"
+                            >
+                              <Ionicons name="copy-outline" size={16} color={tc(MONO_INK)} />
+                              <AppText size={13} weight="bold" color={tc(MONO_INK)}>
+                                Copy PIN
+                              </AppText>
+                            </Pressable>
+                            <Pressable
+                              onPress={sharePin}
+                              style={({ pressed }) => [pinStyles.actionBtn, { backgroundColor: tbg(MONO_INK, "INK"), borderColor: tbd(MONO_INK), opacity: pressed ? 0.7 : 1 }]}
+                              accessibilityRole="button"
+                              accessibilityLabel="Share Delivery PIN"
+                            >
+                              <Ionicons name="share-outline" size={16} color={tc("#FFFFFF")} />
+                              <AppText size={13} weight="bold" color={tc("#FFFFFF")}>
+                                Share PIN
+                              </AppText>
+                            </Pressable>
+                          </View>
+                        )}
+                      </>
+                    ) : (
+                      <AppText size={12.5} color={tc(MONO_GRAY_500)}>
+                        {pinError ? "Couldn't load your Delivery PIN. Pull down to refresh." : "Loading your Delivery PIN…"}
+                      </AppText>
+                    )}
+                  </View>
+                </View>
+              )}
+
+              {/* Rider card */}
+              {showRiderCard && (
+                <View style={styles.riderRow}>
+                  <Image source={riderImageSource} style={styles.riderAvatar} />
+                  <View style={{ flex: 1, marginLeft: 14 }}>
+                    <AppText size={17} weight="bold" color={tc("#fff")}>
+                      {riderDisplayName}
+                    </AppText>
+                    {riderSource?.plateNumber && (
+                      <View style={{ marginTop: 2 }}>
+                        <AppText
+                          size={12}
+                          weight="bold"
+                          color={tc("#fff")}
+                          style={styles.monoText}
+                        >
+                          {riderSource.plateNumber}
+                        </AppText>
+                      </View>
+                    )}
+                    {/* Live ETA from the server's rideEta event — the same
+                        number the Live Activity card shows. */}
+                    {!isCompleted && !isCancelled && !!etaStatusLine && (
+                      <View style={{ marginTop: 4, flexDirection: "row", alignItems: "center" }}>
+                        <Ionicons name="navigate-outline" size={12} color={tc("rgba(255,255,255,0.75)")} />
+                        <AppText
+                          size={12}
+                          weight="bold"
+                          color={tc("rgba(255,255,255,0.75)")}
+                          style={{ marginLeft: 5 }}
+                        >
+                          {etaStatusLine}
+                        </AppText>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Chat & calls close when the ride ends (server enforces too). */}
+                  {!isCompleted && !isCancelled && (
                     <View style={styles.contactBtnRow}>
                       <Pressable
                         onPress={handleMessageRider}
@@ -1801,36 +2383,52 @@ export default function FindingRider() {
                         <Ionicons name="call" size={17} color={tc("#FFF")} />
                       </Pressable>
                     </View>
-                    )}
+                  )}
+                </View>
+              )}
+
+              {/* Delivery details — strictly black / white / gray. No
+                  accent color anywhere in this card, by design. */}
+              {showRiderCard && (
+                <View style={monoReceipt.summaryContainer}>
+                  <View style={monoReceipt.ticketNotchLeft} />
+                  <View style={monoReceipt.ticketNotchRight} />
+
+                  <View style={monoReceipt.receiptHeader}>
+                    <AppText
+                      size={13}
+                      weight="bold"
+                      color={tc(MONO_INK)}
+                      style={[monoReceipt.monoText, { letterSpacing: 1.5 }]}
+                    >
+                      DELIVERY DETAILS
+                    </AppText>
+                    <Ionicons
+                      name="receipt-outline"
+                      size={22}
+                      color={tc(MONO_INK)}
+                    />
                   </View>
 
-                  {/* Delivery details — strictly black / white / gray. No
-                      accent color anywhere in this card, by design. */}
-                  <View style={monoReceipt.summaryContainer}>
-                    <View style={monoReceipt.ticketNotchLeft} />
-                    <View style={monoReceipt.ticketNotchRight} />
+                  <View style={monoReceipt.dashedRule} />
 
-                    <View style={monoReceipt.receiptHeader}>
-                      <AppText
-                        size={13}
-                        weight="bold"
-                        color={tc(MONO_INK)}
-                        style={[monoReceipt.monoText, { letterSpacing: 1.5 }]}
-                      >
-                        DELIVERY DETAILS
-                      </AppText>
-                      <Ionicons
-                        name="receipt-outline"
-                        size={22}
-                        color={tc(MONO_INK)}
-                      />
-                    </View>
-
-                    <View style={monoReceipt.dashedRule} />
-
-                    <View style={monoReceipt.addressRow}>
+                  {pickupList.map((p: any, pi: number) => (
+                    <View
+                      key={p?._id || `pickup-${pi}`}
+                      style={[monoReceipt.addressRow, pi > 0 && { marginTop: 8 }]}
+                    >
                       <View style={monoReceipt.iconCircle}>
-                        <Ionicons name="location" color={tc(MONO_INK)} size={16} />
+                        {isMultiPickup ? (
+                          <AppText size={11} weight="bold" color={tc(MONO_INK)} style={monoReceipt.monoText}>
+                            {pi + 1}
+                          </AppText>
+                        ) : (
+                          <Ionicons
+                            name="location"
+                            color={tc(MONO_INK)}
+                            size={16}
+                          />
+                        )}
                       </View>
                       <View style={{ flex: 1 }}>
                         <AppText
@@ -1839,7 +2437,7 @@ export default function FindingRider() {
                           color={tc(MONO_GRAY_500)}
                           style={[monoReceipt.monoText, { letterSpacing: 0.8 }]}
                         >
-                          PICKUP
+                          {isMultiPickup ? `PICKUP ${pi + 1} OF ${pickupList.length}` : "PICKUP"}
                         </AppText>
                         <AppText
                           size={14}
@@ -1847,114 +2445,309 @@ export default function FindingRider() {
                           color={tc(MONO_INK)}
                           numberOfLines={2}
                         >
-                          {pickupData.pickupAddress || "Port Harcourt, Rivers"}
+                          {p?.pickupAddress || "Port Harcourt, Rivers"}
+                        </AppText>
+                        {isMultiPickup && (p?.senderName || p?.notes) ? (
+                          <AppText size={12} color={tc(MONO_GRAY_500)} numberOfLines={2} style={{ marginTop: 2 }}>
+                            {[p.senderName, p.notes].filter(Boolean).join(" · ")}
+                          </AppText>
+                        ) : null}
+                      </View>
+                    </View>
+                  ))}
+
+                  {dropoffs.map((dropoff: any, index: number) => (
+                    <View
+                      key={dropoff.id || index}
+                      style={[
+                        monoReceipt.addressRow,
+                        { marginTop: index === 0 ? 0 : 8 },
+                      ]}
+                    >
+                      <View style={monoReceipt.iconCircleOutline}>
+                        <Ionicons
+                          name="location"
+                          color={tc(MONO_INK)}
+                          size={16}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <AppText
+                          size={10}
+                          weight="bold"
+                          color={tc(MONO_GRAY_500)}
+                          style={[monoReceipt.monoText, { letterSpacing: 0.8 }]}
+                        >
+                          DROPOFF {dropoffs.length > 1 ? `#${index + 1}` : ""}
+                        </AppText>
+                        <AppText
+                          size={14}
+                          weight="bold"
+                          color={tc(MONO_INK)}
+                          numberOfLines={2}
+                        >
+                          {dropoff.deliveryAddress}
+                        </AppText>
+                        <AppText
+                          size={13}
+                          color={tc(MONO_GRAY_500)}
+                          style={{ marginTop: 2 }}
+                        >
+                          {dropoff.receiverName} • {dropoff.receiverPhoneNumber}
                         </AppText>
                       </View>
                     </View>
+                  ))}
 
-                    {dropoffs.map((dropoff: any, index: number) => (
-                      <View
-                        key={dropoff.id || index}
-                        style={[
-                          monoReceipt.addressRow,
-                          { marginTop: index === 0 ? 0 : 8 },
-                        ]}
-                      >
-                        <View style={monoReceipt.iconCircleOutline}>
-                          <Ionicons
-                            name="location"
-                            color={tc(MONO_INK)}
-                            size={16}
-                          />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <AppText
-                            size={10}
-                            weight="bold"
-                            color={tc(MONO_GRAY_500)}
-                            style={[
-                              monoReceipt.monoText,
-                              { letterSpacing: 0.8 },
-                            ]}
-                          >
-                            DROPOFF {dropoffs.length > 1 ? `#${index + 1}` : ""}
-                          </AppText>
-                          <AppText
-                            size={14}
-                            weight="bold"
-                            color={tc(MONO_INK)}
-                            numberOfLines={2}
-                          >
-                            {dropoff.deliveryAddress}
-                          </AppText>
-                          <AppText
-                            size={13}
-                            color={tc(MONO_GRAY_500)}
-                            style={{ marginTop: 2 }}
-                          >
-                            {dropoff.receiverName} •{" "}
-                            {dropoff.receiverPhoneNumber}
-                          </AppText>
-                        </View>
-                      </View>
-                    ))}
+                  {itemsList.length > 0 && (
+                    <>
+                      <View style={monoReceipt.dashedRule} />
+                      <View style={monoReceipt.itemsSection}>
+                        <AppText
+                          size={11}
+                          weight="bold"
+                          color={tc(MONO_GRAY_500)}
+                          style={[
+                            monoReceipt.monoText,
+                            { letterSpacing: 1.2, marginBottom: 10 },
+                          ]}
+                        >
+                          ITEMS
+                        </AppText>
 
-                    {itemsList.length > 0 && (
-                      <>
-                        <View style={monoReceipt.dashedRule} />
-                        <View style={monoReceipt.itemsSection}>
-                          <AppText
-                            size={11}
-                            weight="bold"
-                            color={tc(MONO_GRAY_500)}
-                            style={[
-                              monoReceipt.monoText,
-                              { letterSpacing: 1.2, marginBottom: 10 },
-                            ]}
-                          >
-                            ITEMS
-                          </AppText>
-
-                          {itemsList.map((item: any, idx: number) => (
-                            <View key={idx} style={monoReceipt.itemRow}>
-                              <AppText size={14} color={tc(MONO_INK)}>
-                                • {item.itemName}
+                        {itemsList.map((item: any, idx: number) => (
+                          <View key={idx} style={monoReceipt.itemRow}>
+                            <AppText size={14} color={tc(MONO_INK)}>
+                              - {item.itemName}
+                            </AppText>
+                            {item.quantity && (
+                              <AppText
+                                size={13}
+                                color={tc(MONO_GRAY_500)}
+                                style={monoReceipt.monoText}
+                              >
+                                x{item.quantity}
                               </AppText>
-                              {item.quantity && (
-                                <AppText
-                                  size={13}
-                                  color={tc(MONO_GRAY_500)}
-                                  style={monoReceipt.monoText}
-                                >
-                                  x{item.quantity}
-                                </AppText>
+                            )}
+                          </View>
+                        ))}
+                      </View>
+                    </>
+                  )}
+
+                  <View style={monoReceipt.dashedRule} />
+
+                  <View style={monoReceipt.footerRow}>
+                    <AppText
+                      size={12.5}
+                      weight="bold"
+                      color={tc(MONO_GRAY_500)}
+                      style={[monoReceipt.monoText, { letterSpacing: 0.5 }]}
+                    >
+                      TOTAL
+                    </AppText>
+                    <AppText
+                      size={19}
+                      weight="bold"
+                      color={tc(MONO_INK)}
+                      style={monoReceipt.monoText}
+                    >
+                      ₦{totalAmount.toLocaleString()}
+                    </AppText>
+                  </View>
+                </View>
+              )}
+
+              {/* Parcel photos — appear live as the rider takes them at pickup.
+                  Compact row here; the photos open in a bottom sheet. */}
+              {pickupPhotos.length > 0 && (
+                <Pressable
+                  onPress={() => setPhotosSheet(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`View ${pickupPhotos.length} parcel photo${pickupPhotos.length === 1 ? "" : "s"}`}
+                  style={({ pressed }) => [monoReceipt.summaryContainer, pressed && { opacity: 0.85 }]}
+                >
+                  <View style={photoStyles.row}>
+                    <View style={photoStyles.stack}>
+                      {pickupPhotos.slice(0, 3).map((p, i) => (
+                        <View
+                          key={p.id ?? p.url}
+                          style={[
+                            photoStyles.stackThumb,
+                            // ring = card colour, in both modes
+                            { borderColor: tbg("#FFFFFF", "summaryContainer"), marginLeft: i === 0 ? 0 : -18, zIndex: 3 - i },
+                          ]}
+                        >
+                          <Image source={{ uri: p.url }} style={photoStyles.thumb} />
+                        </View>
+                      ))}
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 14 }}>
+                      <AppText
+                        size={13}
+                        weight="bold"
+                        color={tc(MONO_INK)}
+                        style={[monoReceipt.monoText, { letterSpacing: 1.5 }]}
+                      >
+                        {`PARCEL PHOTOS (${pickupPhotos.length})`}
+                      </AppText>
+                      <AppText size={12} color={tc(MONO_GRAY_500)} style={{ marginTop: 2 }}>
+                        Taken by your rider at pickup · Tap to view
+                      </AppText>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={tc(MONO_INK)} />
+                  </View>
+                </Pressable>
+              )}
+
+              {/* Post-ride actions — below Delivery Details, matching its monochrome receipt theme */}
+              {(isCompleted || isCancelled) && !!rideId && (
+                <View style={monoReceipt.summaryContainer}>
+                  <View style={monoReceipt.ticketNotchLeft} />
+                  <View style={monoReceipt.ticketNotchRight} />
+
+                  <View style={monoReceipt.receiptHeader}>
+                    <AppText
+                      size={13}
+                      weight="bold"
+                      color={tc(MONO_INK)}
+                      style={[monoReceipt.monoText, { letterSpacing: 1.5 }]}
+                    >
+                      {isCompleted ? "FEEDBACK & SUPPORT" : "RIDE SUPPORT"}
+                    </AppText>
+                    <Ionicons
+                      name={isCompleted ? "star-outline" : "flag-outline"}
+                      size={20}
+                      color={tc(MONO_INK)}
+                    />
+                  </View>
+
+                  <View style={monoReceipt.dashedRule} />
+
+                  <View style={monoReceipt.postRideBody}>
+                    {isCompleted && (
+                      <>
+                        <Pressable
+                          onPress={() => setRateOpen(true)}
+                          style={({ pressed }) => [
+                            monoReceipt.actionRow,
+                            pressed && { opacity: 0.68 },
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Rate ${riderDisplayName}`}
+                        >
+                          <View style={monoReceipt.iconCircleOutline}>
+                            <Ionicons
+                              name={ratingSubmitted ? "star" : "star-outline"}
+                              size={17}
+                              color={tc(MONO_INK)}
+                            />
+                          </View>
+
+                          <View style={{ flex: 1 }}>
+                            <View style={monoReceipt.actionTitleRow}>
+                              <AppText
+                                size={14}
+                                weight="bold"
+                                color={tc(MONO_INK)}
+                              >
+                                {ratingSubmitted
+                                  ? "Rider rated"
+                                  : "Rate your rider"}
+                              </AppText>
+                              {ratingSubmitted && (
+                                <View style={monoReceipt.actionStatusPill}>
+                                  <AppText
+                                    size={10}
+                                    weight="bold"
+                                    color={tc(MONO_INK)}
+                                    style={monoReceipt.monoText}
+                                  >
+                                    {`${rating}/5`}
+                                  </AppText>
+                                </View>
                               )}
                             </View>
-                          ))}
-                        </View>
+                            <AppText
+                              size={12.5}
+                              color={tc(MONO_GRAY_500)}
+                              style={{ marginTop: 2, lineHeight: 17 }}
+                            >
+                              {ratingSubmitted
+                                ? `Thanks for rating your delivery with ${riderDisplayName}`
+                                : `Share feedback on your delivery with ${riderDisplayName}`}
+                            </AppText>
+                          </View>
+
+                          <Ionicons
+                            name="chevron-forward"
+                            size={18}
+                            color={tc(MONO_INK)}
+                          />
+                        </Pressable>
+
+                        <View style={monoReceipt.actionRowDivider} />
                       </>
                     )}
 
-                    <View style={monoReceipt.dashedRule} />
+                    <Pressable
+                      onPress={() => setReportOpen(true)}
+                      style={({ pressed }) => [
+                        monoReceipt.actionRow,
+                        pressed && { opacity: 0.68 },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Report an issue"
+                    >
+                      <View style={monoReceipt.iconCircleOutline}>
+                        <Ionicons
+                          name={
+                            reportSubmitted
+                              ? "checkmark-circle-outline"
+                              : "flag-outline"
+                          }
+                          size={17}
+                          color={tc(MONO_INK)}
+                        />
+                      </View>
 
-                    <View style={monoReceipt.footerRow}>
-                      <AppText
-                        size={12.5}
-                        weight="bold"
-                        color={tc(MONO_GRAY_500)}
-                        style={[monoReceipt.monoText, { letterSpacing: 0.5 }]}
-                      >
-                        TOTAL
-                      </AppText>
-                      <AppText
-                        size={19}
-                        weight="bold"
+                      <View style={{ flex: 1 }}>
+                        <View style={monoReceipt.actionTitleRow}>
+                          <AppText size={14} weight="bold" color={tc(MONO_INK)}>
+                            {reportSubmitted
+                              ? "Issue reported"
+                              : "Report an issue"}
+                          </AppText>
+                          {reportSubmitted && (
+                            <View style={monoReceipt.actionStatusPill}>
+                              <AppText
+                                size={10}
+                                weight="bold"
+                                color={tc(MONO_INK)}
+                                style={monoReceipt.monoText}
+                              >
+                                SENT
+                              </AppText>
+                            </View>
+                          )}
+                        </View>
+                        <AppText
+                          size={12.5}
+                          color={tc(MONO_GRAY_500)}
+                          style={{ marginTop: 2, lineHeight: 17 }}
+                        >
+                          {reportSubmitted
+                            ? "Our support team has received your report"
+                            : "Let our support team know if something went wrong"}
+                        </AppText>
+                      </View>
+
+                      <Ionicons
+                        name="chevron-forward"
+                        size={18}
                         color={tc(MONO_INK)}
-                        style={monoReceipt.monoText}
-                      >
-                        ₦{totalAmount.toLocaleString()}
-                      </AppText>
-                    </View>
+                      />
+                    </Pressable>
                   </View>
                 </View>
               )}
@@ -1968,7 +2761,10 @@ export default function FindingRider() {
                 >
                   <View style={[styles.ctaBar, { backgroundColor: tbg(INK) }]}>
                     <View
-                      style={[styles.ctaCircle, { backgroundColor: tbg(ACCENT) }]}
+                      style={[
+                        styles.ctaCircle,
+                        { backgroundColor: tbg(ACCENT) },
+                      ]}
                     >
                       <Ionicons
                         name={primaryCta.icon}
@@ -1985,7 +2781,11 @@ export default function FindingRider() {
                       {primaryCta.label}
                     </AppText>
                     <View style={styles.ctaCircleOutline}>
-                      <Ionicons name="arrow-forward" size={16} color={tc(INK)} />
+                      <Ionicons
+                        name="arrow-forward"
+                        size={16}
+                        color={tc(INK)}
+                      />
                     </View>
                   </View>
                 </Pressable>
@@ -2006,12 +2806,367 @@ export default function FindingRider() {
         )}
       </Animated.View>
 
+      <SupportHubSheet visible={supportHubOpen} onClose={() => setSupportHubOpen(false)} />
+      {!!rideId && (
+        <SupportComposeSheet
+          visible={reportComposeOpen}
+          onClose={() => setReportComposeOpen(false)}
+          category="report_ride"
+          rideId={rideId}
+          trackingCode={trackingCode}
+          onCreated={() => setReportSubmitted(true)}
+        />
+      )}
+
+      {/* Parcel photos sheet (grid + large viewer); "Full screen" opens the viewer below once it has closed */}
+      <ParcelPhotosSheet
+        visible={photosSheet}
+        photos={pickupPhotos}
+        onClose={() => setPhotosSheet(false)}
+        onFullScreen={(i) => setPhotoViewer(i)}
+      />
+
+      {/* Full-screen parcel photo viewer (swipe between photos) */}
+      <Modal
+        visible={photoViewer !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setPhotoViewer(null)}
+      >
+        <View style={photoStyles.viewer}>
+          <ScrollView
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            contentOffset={{ x: (photoViewer ?? 0) * SCREEN_WIDTH, y: 0 }}
+          >
+            {pickupPhotos.map((p) => (
+              <View key={p.id ?? p.url} style={photoStyles.page}>
+                <Image source={{ uri: p.url }} style={photoStyles.full} resizeMode="contain" />
+              </View>
+            ))}
+          </ScrollView>
+          <Pressable
+            onPress={() => setPhotoViewer(null)}
+            style={photoStyles.viewerClose}
+            hitSlop={10}
+            accessibilityLabel="Close photo"
+          >
+            <Ionicons name="close" size={22} color="#FFFFFF" />
+          </Pressable>
+          {pickupPhotos.length > 1 && (
+            <AppText size={12} color="#FFFFFF" style={photoStyles.viewerHint}>
+              Swipe to see all {pickupPhotos.length} photos
+            </AppText>
+          )}
+        </View>
+      </Modal>
+
       {/* Bottom sheet — replaces all Alert.alert calls */}
       <BottomSheetModal
         visible={sheetVisible}
         config={sheetConfig}
         onClose={hideSheet}
       />
+
+      {/* Rate Rider Modal */}
+      <Modal
+        visible={rateOpen}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setRateOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height" /* Android is edge-to-edge: the window no longer resizes for the keyboard */}
+          style={sheetStyles.root}
+        >
+          <BlurBackdrop
+            opacity={rateBackdrop}
+            onPress={() => setRateOpen(false)}
+          />
+
+          <Animated.View
+            style={[
+              sheetStyles.sheet,
+              {
+                backgroundColor: sheetSurface,
+                transform: [{ translateY: rateTranslateY }],
+              },
+            ]}
+          >
+            <View style={sheetStyles.handle} />
+
+            <View style={postModalStyles.header}>
+              <View style={{ flex: 1 }}>
+                <AppText
+                  size={11}
+                  weight="bold"
+                  color={tc(MONO_GRAY_500)}
+                  style={[styles.monoText, { letterSpacing: 1.2 }]}
+                >
+                  DELIVERY RATING
+                </AppText>
+                <AppText
+                  size={18}
+                  weight="bold"
+                  color={tc(MONO_INK)}
+                  style={{ marginTop: 3 }}
+                >
+                  Rate {riderDisplayName}
+                </AppText>
+              </View>
+
+              <Pressable
+                onPress={() => setRateOpen(false)}
+                hitSlop={8}
+                style={postModalStyles.closeBtn}
+              >
+                <Ionicons name="close" size={18} color={tc(MONO_INK)} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              style={sheetStyles.body}
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+            <View style={postModalStyles.starsCard}>
+              <View style={postModalStyles.starsRow}>
+                {[1, 2, 3, 4, 5].map((star) => {
+                  const active = star <= rating;
+                  return (
+                    <Pressable
+                      key={star}
+                      onPress={() => setRating(star)}
+                      hitSlop={6}
+                      style={postModalStyles.starBtn}
+                    >
+                      <Ionicons
+                        name={active ? "star" : "star-outline"}
+                        size={32}
+                        color={tc(active ? MONO_INK : MONO_GRAY_500)}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <AppText
+                size={12}
+                weight="semibold"
+                color={tc(rating > 0 ? MONO_INK : MONO_GRAY_500)}
+                style={{ marginTop: 8 }}
+              >
+                {rating > 0
+                  ? `${RATING_LABELS[rating]} (${rating}/5)`
+                  : "Tap a star to rate your experience"}
+              </AppText>
+            </View>
+
+            <View style={postModalStyles.tagsWrap}>
+              {QUICK_TAGS.map((tag) => {
+                const active = selectedTags.includes(tag);
+                return (
+                  <Pressable
+                    key={tag}
+                    onPress={() => toggleTag(tag)}
+                    style={[
+                      postModalStyles.tagChip,
+                      active && postModalStyles.tagChipActive,
+                    ]}
+                  >
+                    <AppText
+                      size={12}
+                      weight={active ? "bold" : "medium"}
+                      color={tc(active ? "#FFFFFF" : MONO_INK)}
+                    >
+                      {tag}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <TextInput
+              value={ratingComment}
+              onChangeText={setRatingComment}
+              placeholder="Add an optional note..."
+              placeholderTextColor={tc(MONO_GRAY_500)}
+              multiline
+              style={[
+                postModalStyles.input,
+                {
+                  color: tc(MONO_INK),
+                  borderColor: tbd(MONO_LINE),
+                  backgroundColor: tbg(CARD_SURFACE),
+                },
+              ]}
+            />
+            </ScrollView>
+
+            <Pressable
+              onPress={handleSaveRating}
+              disabled={rating < 1 || submittingRate}
+              style={[
+                sheetStyles.btn,
+                sheetStyles.btnPrimary,
+                (rating < 1 || submittingRate) && { opacity: 0.45 },
+              ]}
+            >
+              <AppText size={15} weight="bold" color={tc("#FFFFFF")}>
+                {submittingRate ? "Submitting..." : "Submit rating"}
+              </AppText>
+            </Pressable>
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Report Issue Modal */}
+      <Modal
+        visible={reportOpen}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setReportOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height" /* Android is edge-to-edge: the window no longer resizes for the keyboard */}
+          style={sheetStyles.root}
+        >
+          <BlurBackdrop
+            opacity={reportBackdrop}
+            onPress={() => setReportOpen(false)}
+          />
+
+          <Animated.View
+            style={[
+              sheetStyles.sheet,
+              {
+                backgroundColor: sheetSurface,
+                transform: [{ translateY: reportTranslateY }],
+              },
+            ]}
+          >
+            <View style={sheetStyles.handle} />
+
+            <View style={postModalStyles.header}>
+              <View style={{ flex: 1 }}>
+                <AppText
+                  size={11}
+                  weight="bold"
+                  color={tc(MONO_GRAY_500)}
+                  style={[styles.monoText, { letterSpacing: 1.2 }]}
+                >
+                  RIDE SUPPORT
+                </AppText>
+                <AppText
+                  size={18}
+                  weight="bold"
+                  color={tc(MONO_INK)}
+                  style={{ marginTop: 3 }}
+                >
+                  Report an issue
+                </AppText>
+              </View>
+
+              <Pressable
+                onPress={() => setReportOpen(false)}
+                hitSlop={8}
+                style={postModalStyles.closeBtn}
+              >
+                <Ionicons name="close" size={18} color={tc(MONO_INK)} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              style={sheetStyles.body}
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+            {trackingCode ? (
+              <View style={postModalStyles.trackingPill}>
+                <Ionicons
+                  name="receipt-outline"
+                  size={13}
+                  color={tc(MONO_INK)}
+                />
+                <AppText
+                  size={11.5}
+                  weight="bold"
+                  color={tc(MONO_INK)}
+                  style={styles.monoText}
+                >
+                  {`#${trackingCode}`}
+                </AppText>
+              </View>
+            ) : null}
+
+            <View style={postModalStyles.reasonList}>
+              {REPORT_REASONS.map((reason) => {
+                const selected = selectedReason === reason;
+                return (
+                  <Pressable
+                    key={reason}
+                    onPress={() => setSelectedReason(reason)}
+                    style={[
+                      postModalStyles.reasonRow,
+                      selected && postModalStyles.reasonRowSelected,
+                    ]}
+                  >
+                    <AppText
+                      size={13.5}
+                      weight={selected ? "bold" : "regular"}
+                      color={tc(MONO_INK)}
+                      style={{ flex: 1 }}
+                    >
+                      {reason}
+                    </AppText>
+                    <Ionicons
+                      name={selected ? "checkmark-circle" : "ellipse-outline"}
+                      size={19}
+                      color={tc(selected ? MONO_INK : MONO_GRAY_500)}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <TextInput
+              value={reportDetails}
+              onChangeText={setReportDetails}
+              placeholder="Tell us more (optional)..."
+              placeholderTextColor={tc(MONO_GRAY_500)}
+              multiline
+              style={[
+                postModalStyles.input,
+                {
+                  color: tc(MONO_INK),
+                  borderColor: tbd(MONO_LINE),
+                  backgroundColor: tbg(CARD_SURFACE),
+                },
+              ]}
+            />
+            </ScrollView>
+
+            <Pressable
+              onPress={handleSaveReport}
+              disabled={submittingReport}
+              style={[
+                sheetStyles.btn,
+                sheetStyles.btnDestructive,
+                submittingReport && { opacity: 0.45 },
+              ]}
+            >
+              <AppText size={15} weight="bold" color={tc("#FFFFFF")}>
+                {submittingReport ? "Sending..." : "Submit report"}
+              </AppText>
+            </Pressable>
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -2027,7 +3182,7 @@ const styles = themedSheet({
   topScrim: { position: "absolute", top: 0, left: 0, right: 0, height: 140 },
   backBtn: {
     position: "absolute",
-    top: Platform.OS === "ios" ? 54 : 36,
+    top: Platform.OS === "ios" ? 54 : (StatusBar.currentHeight ?? 24) + 12,
     left: 20,
     width: 44,
     height: 44,
@@ -2035,6 +3190,12 @@ const styles = themedSheet({
     justifyContent: "center",
     alignItems: "center",
     backgroundColor: "#FFFFFF",
+    zIndex: 10,
+  },
+  supportBtn: {
+    position: "absolute",
+    top: Platform.OS === "ios" ? 54 : (StatusBar.currentHeight ?? 24) + 12,
+    right: 20,
     zIndex: 10,
   },
   pickupDot: {
@@ -2114,27 +3275,37 @@ const styles = themedSheet({
     borderRadius: RADIUS.pill,
   },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
+  railWrap: { position: "relative", paddingTop: 2 },
+  railTrackBox: {
+    position: "absolute",
+    top: 12,
+    left: "12.5%",
+    right: "12.5%",
+    height: 3,
+  },
+  railTrack: { position: "absolute", left: 0, top: 0, height: 3, width: "100%", borderRadius: 2 },
   railRow: { flexDirection: "row", alignItems: "flex-start" },
   railItem: { flex: 1, alignItems: "center" },
-  railDotWrap: { flexDirection: "row", alignItems: "center", width: "100%" },
-  railDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
-    backgroundColor: CARD_SURFACE_STRONG,
-    borderWidth: 1.5,
-    borderColor: CARD_BORDER,
+  railNode: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  railDotFilled: { backgroundColor: INK, borderColor: INK },
-  railDotActive: { backgroundColor: ACCENT, borderColor: ACCENT },
-  railLine: {
-    flex: 1,
-    height: 1.5,
-    backgroundColor: CARD_BORDER,
-    marginHorizontal: 4,
+  railNodeActive: {
+    borderColor: ACCENT,
+    borderWidth: 2,
+    shadowColor: ACCENT,
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 3,
   },
-  railLineFilled: { backgroundColor: INK },
-  centerBlock: { alignItems: "center", paddingVertical: 10, paddingBottom: 32 },
+  railActiveCore: { width: 8, height: 8, borderRadius: 4, backgroundColor: ACCENT },
+  railNow: { marginTop: 4, paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6 },
+  centerBlock: { alignItems: "center", paddingVertical: 8, paddingBottom: 18 },
   radarWrap: {
     width: 90,
     height: 90,
@@ -2175,11 +3346,11 @@ const styles = themedSheet({
   riderRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 18,
+    marginBottom: 14,
     backgroundColor: INK,
     padding: 16,
-    borderRadius: 32,
-    marginTop: 24,
+    borderRadius: 24,
+    marginTop: 8,
   },
   riderAvatar: {
     width: 56,
@@ -2230,6 +3401,107 @@ const styles = themedSheet({
     justifyContent: "center",
     alignItems: "center",
     backgroundColor: "#FFFFFF",
+  },
+});
+
+const postModalStyles = themedSheet({
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginTop: 12,
+  },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: MONO_LINE,
+    backgroundColor: CARD_SURFACE,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  starsCard: {
+    alignItems: "center",
+    paddingVertical: 16,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: MONO_LINE,
+    backgroundColor: CARD_SURFACE,
+    marginTop: 18,
+  },
+  starsRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 10,
+  },
+  starBtn: {
+    padding: 4,
+  },
+  tagsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 14,
+    marginBottom: 14,
+  },
+  tagChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: MONO_LINE,
+    backgroundColor: CARD_SURFACE,
+  },
+  tagChipActive: {
+    backgroundColor: MONO_INK,
+    borderColor: MONO_INK,
+  },
+  trackingPill: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: MONO_LINE,
+    backgroundColor: CARD_SURFACE,
+    marginTop: 12,
+  },
+  reasonList: {
+    marginTop: 14,
+    marginBottom: 12,
+  },
+  reasonRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: MONO_LINE,
+    backgroundColor: CARD_SURFACE,
+    marginBottom: 8,
+    gap: 10,
+  },
+  reasonRowSelected: {
+    borderColor: MONO_INK,
+    backgroundColor: CARD_SURFACE_STRONG,
+  },
+  input: {
+    minHeight: 84,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+    textAlignVertical: "top",
+    marginBottom: 16,
   },
 });
 
@@ -2316,5 +3588,103 @@ const monoReceipt = themedSheet({
     paddingVertical: 16,
     backgroundColor: MONO_GRAY_50,
   },
+  postRideBody: {
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 8,
+  },
+  actionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 12,
+    gap: 14,
+  },
+  actionRowDivider: {
+    borderBottomWidth: 1,
+    borderColor: MONO_LINE,
+    borderStyle: "dashed",
+  },
+  actionTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  actionStatusPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: CARD_SURFACE,
+    borderWidth: 1,
+    borderColor: MONO_LINE,
+  },
   monoText: { fontFamily: MONO },
+});
+
+// Parcel photos (rider's pickup photos) — strip + full-screen viewer.
+const photoStyles = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16 },
+  stack: { flexDirection: "row", alignItems: "center" },
+  stackThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    overflow: "hidden",
+    borderWidth: 2,
+  },
+  thumb: { width: "100%", height: "100%" },
+  viewer: { flex: 1, backgroundColor: "rgba(0,0,0,0.94)" },
+  page: { width: SCREEN_WIDTH, height: SCREEN_HEIGHT, alignItems: "center", justifyContent: "center" },
+  full: { width: SCREEN_WIDTH, height: SCREEN_HEIGHT * 0.78 },
+  viewerClose: {
+    position: "absolute",
+    top: Platform.OS === "ios" ? 56 : (StatusBar.currentHeight ?? 24) + 12,
+    right: 20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  viewerHint: { position: "absolute", bottom: 48, alignSelf: "center", opacity: 0.8 },
+});
+
+const pinStyles = themedSheet({
+  shareChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  digits: { flexDirection: "row", justifyContent: "center", gap: 10 },
+  secretNotice: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  digitBox: {
+    width: 52,
+    height: 60,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  actions: { flexDirection: "row", gap: 10, marginTop: 14 },
+  actionBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 999,
+    borderWidth: 1.5,
+  },
 });

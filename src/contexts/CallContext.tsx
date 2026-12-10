@@ -43,8 +43,11 @@ import {
   onNativeEndRequest,
   onNativeMute,
   setNativeMuted,
+  showAndroidIncomingCall,
   startNativeOutgoingCall,
+  waitForCallKitRinging,
 } from "@/services/calls/nativeCallUI";
+import { setAndroidCallLockScreen } from "@/services/calls/androidCallSupport";
 
 const END_SCREEN_MS = 1800;
 const CONNECT_TIMEOUT_MS = 30 * 1000;
@@ -148,6 +151,9 @@ export function CallProvider({ socket, role, getToken, sessionKey, ensureConnect
     callRef.current = next;
     // Lets the notification layer suppress OS alerts for the call on screen.
     notificationState.setInAppCall(next.phase === "idle" || next.phase === "ended" ? null : next.callId);
+    // Android: keep the call screen over the lock screen for the whole call,
+    // also after the app has dismissed the ringing notification.
+    if (Platform.OS === "android") setAndroidCallLockScreen(next.phase !== "idle" && next.phase !== "ended");
     setCall(next);
   }, []);
 
@@ -435,10 +441,12 @@ export function CallProvider({ socket, role, getToken, sessionKey, ensureConnect
   );
 
   // App opened while a call rings natively → in-app screen rings instead.
+  // (Android only: on iOS CallKit keeps ringing, every call rings through VoIP.)
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
       const { callId, phase } = callRef.current;
       if (state !== "active" || phase !== "incoming" || !callId) return;
+      if (Platform.OS === "ios") return;
       dismissCallNotifications(callId);
       endNativeCall(callId, "answered");
       callAudio.startRinging();
@@ -496,10 +504,32 @@ export function CallProvider({ socket, role, getToken, sessionKey, ensureConnect
       }
       // Foreground: the in-app screen takes over (no second ring from the OS).
       // Background (woken by VoIP / full-screen push): CallKit / Notifee keep ringing.
-      if (AppState.currentState === "active") {
+      if (AppState.currentState === "active" && Platform.OS === "ios") {
+        // iOS: every call rings through VoIP / CallKit, the app open too. The
+        // in-app screen shows the call without its own ringtone, unless
+        // CallKit never gets the call (no VoIP token, push failed).
+        dismissCallNotifications(incoming.callId);
+        waitForCallKitRinging(incoming.callId).then((ringing) => {
+          const cur = callRef.current;
+          if (ringing || cur.callId !== incoming.callId || cur.phase !== "incoming") return;
+          console.log(`[Call] ${incoming.callId}: no VoIP ring reached CallKit → ringing in the app`);
+          callAudio.startRinging();
+        });
+      } else if (AppState.currentState === "active") {
         dismissCallNotifications(incoming.callId);
         endNativeCall(incoming.callId, "answered");
         callAudio.startRinging();
+      } else if (Platform.OS === "android") {
+        // Android, app in the background with a live socket: ring with the
+        // full-screen call UI now. Don't depend on the push alone (it can be
+        // delayed, or skipped if the server missed our app-state change).
+        // The server's call:ended (socket) or call_ended (push) removes it.
+        showAndroidIncomingCall({
+          callId: incoming.callId,
+          callerName: caller?.name,
+          rideId: incoming.rideId,
+          ringMs: 45000,
+        });
       }
     };
 

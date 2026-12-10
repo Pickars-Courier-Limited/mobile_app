@@ -20,6 +20,7 @@ import { notificationState } from "@/services/notifications/notificationState";
 import { declineCallViaApi } from "@/services/notifications/declineCall";
 import { notificationAppConfig } from "@/services/notifications/appConfig";
 import { ACTION_ACCEPT_CALL, ACTION_DECLINE_CALL, RINGTONE_SOUND } from "@/services/notifications/constants";
+import { canUseFullScreenIntent, releaseCallWake, wakeScreenForCall } from "@/services/calls/androidCallSupport";
 
 const logCK = (...a: unknown[]) => console.log("[CallKit]", ...a);
 const logVoip = (...a: unknown[]) => console.log("[VoIP]", ...a);
@@ -115,66 +116,101 @@ export async function syncVoipToken(): Promise<void> {
 
 // ───────────────────────── Android full-screen ─────────────────────────
 
+const androidShown = new Set<string>(); // calls this JS runtime already showed full-screen
+
+/**
+ * How long the Android ring should last. Prefers `ringMs` (relative, sent by
+ * the server on Android pushes only): `expiresAt` is the server's clock, and a
+ * phone whose clock runs ahead would think the call had already expired.
+ */
+const androidRingMs = (data: { expiresAt?: number | null; ringMs?: number | null }) => {
+  if (typeof data.ringMs === "number" && data.ringMs > 0) return Math.min(data.ringMs, 60000);
+  return (data.expiresAt ?? Date.now() + 45000) - Date.now();
+};
+
 export async function showAndroidIncomingCall(data: {
   callId: string;
   callerName?: string | null;
   rideId?: string | null;
   expiresAt?: number | null;
+  ringMs?: number | null;
 }): Promise<void> {
+  if (Platform.OS !== "android") return;
   const notifee = Notifee();
   if (!notifee) {
     warn("[Notifee]", "not available: cannot show full-screen call", data.callId);
     return;
   }
+  if (androidShown.has(data.callId)) {
+    logNf(`call ${data.callId} already showing (socket + push both delivered it)`);
+    return;
+  }
   const { default: api, AndroidCategory, AndroidImportance, AndroidVisibility } = notifee;
-  const remaining = (data.expiresAt ?? Date.now() + 45000) - Date.now();
+  const remaining = androidRingMs(data);
   if (remaining <= 0) {
     logNf(`call ${data.callId} already expired, not showing`);
     return;
   }
+  androidShown.add(data.callId);
   initNativeCallUI();
+  // The ringing UI comes first and never waits on Telecom: Telecom is only
+  // registered after the notification is up (see the end of this function).
+  try {
+    await api.createChannel({
+      id: FS_CHANNEL,
+      name: "Incoming calls (full screen)",
+      importance: AndroidImportance.HIGH,
+      sound: RINGTONE_SOUND.replace(/\.wav$/, ""),
+      vibration: true,
+      vibrationPattern: [300, 700, 300, 700],
+      bypassDnd: true,
+      visibility: AndroidVisibility.PUBLIC,
+    });
+    await api.displayNotification({
+      id: data.callId,
+      title: `📞 ${data.callerName || "Pickars"}`,
+      body: "Incoming Pickars call",
+      data: { type: "incoming_call", callId: data.callId, rideId: data.rideId ?? "" },
+      android: {
+        channelId: FS_CHANNEL,
+        category: AndroidCategory.CALL,
+        importance: AndroidImportance.HIGH,
+        visibility: AndroidVisibility.PUBLIC,
+        loopSound: true,
+        ongoing: true,
+        autoCancel: false,
+        timeoutAfter: remaining,
+        smallIcon: "notification_icon",
+        pressAction: { id: "default", launchActivity: "default" },
+        fullScreenAction: { id: "default", launchActivity: "default" },
+        actions: [
+          { title: "Decline", pressAction: { id: ACTION_DECLINE_CALL } },
+          { title: "Accept", pressAction: { id: ACTION_ACCEPT_CALL, launchActivity: "default" } },
+        ],
+      },
+    });
+  } catch (e) {
+    androidShown.delete(data.callId); // let a later push / socket event try again
+    warn("[Notifee]", `could not show full-screen call ${data.callId}`, (e as Error)?.message);
+    return;
+  }
+  logNf(`full-screen incoming call shown ${data.callId} (rings ${Math.round(remaining / 1000)}s)`);
+  // Light the screen whatever Android decides about the full-screen intent:
+  // without that permission (Android 14+) the call is only a notification,
+  // and a notification alone never turns a dark screen on.
+  const fsiAllowed = canUseFullScreenIntent();
+  const woke = wakeScreenForCall(remaining);
+  logNf(`screen wake: ${woke ? "turned the screen on" : "screen already on"} · full-screen intent ${fsiAllowed ? "allowed" : "DENIED (lock screen shows the notification only)"}`);
   try {
     await setupDone;
-    CallKeep()?.displayIncomingCall(data.callId, data.callerName || "Pickars", data.callerName || "Pickars", "generic", false);
-    nativeCalls.add(data.callId);
-    logCK(`Android Telecom: displayIncomingCall ${data.callId}`);
+    if (!nativeCalls.has(data.callId)) {
+      CallKeep()?.displayIncomingCall(data.callId, data.callerName || "Pickars", data.callerName || "Pickars", "generic", false);
+      nativeCalls.add(data.callId);
+      logCK(`Android Telecom: displayIncomingCall ${data.callId}`);
+    }
   } catch (e) {
     warn("[CallKit]", "Android Telecom registration failed (Notifee UI still rings)", (e as Error)?.message);
   }
-  await api.createChannel({
-    id: FS_CHANNEL,
-    name: "Incoming calls (full screen)",
-    importance: AndroidImportance.HIGH,
-    sound: RINGTONE_SOUND.replace(/\.wav$/, ""),
-    vibration: true,
-    vibrationPattern: [300, 700, 300, 700],
-    bypassDnd: true,
-    visibility: AndroidVisibility.PUBLIC,
-  });
-  await api.displayNotification({
-    id: data.callId,
-    title: `📞 ${data.callerName || "Pickars"}`,
-    body: "Incoming Pickars call",
-    data: { type: "incoming_call", callId: data.callId, rideId: data.rideId ?? "" },
-    android: {
-      channelId: FS_CHANNEL,
-      category: AndroidCategory.CALL,
-      importance: AndroidImportance.HIGH,
-      visibility: AndroidVisibility.PUBLIC,
-      loopSound: true,
-      ongoing: true,
-      autoCancel: false,
-      timeoutAfter: remaining,
-      smallIcon: "notification_icon",
-      pressAction: { id: "default", launchActivity: "default" },
-      fullScreenAction: { id: "default", launchActivity: "default" },
-      actions: [
-        { title: "Decline", pressAction: { id: ACTION_DECLINE_CALL } },
-        { title: "Accept", pressAction: { id: ACTION_ACCEPT_CALL, launchActivity: "default" } },
-      ],
-    },
-  });
-  logNf(`full-screen incoming call shown ${data.callId} (rings ${Math.round(remaining / 1000)}s)`);
 }
 
 const handleNotifeeEvent = async ({ type, detail }: any, background: boolean) => {
@@ -186,6 +222,7 @@ const handleNotifeeEvent = async ({ type, detail }: any, background: boolean) =>
   const action = detail?.pressAction?.id;
   logNf(`event type=${type} action=${action ?? "-"} call=${callId} background=${background}`);
   if (type === EventType.ACTION_PRESS && action === ACTION_DECLINE_CALL) {
+    releaseCallWake();
     await notifee.default.cancelNotification(callId);
     endedByUs.add(callId);
     try {
@@ -196,6 +233,7 @@ const handleNotifeeEvent = async ({ type, detail }: any, background: boolean) =>
     nativeCalls.delete(callId);
     await declineCallViaApi(callId);
   } else if (type === EventType.ACTION_PRESS && action === ACTION_ACCEPT_CALL) {
+    releaseCallWake();
     await notifee.default.cancelNotification(callId);
     answeredNatively.add(callId);
     notificationState.setPendingAccept(callId);
@@ -208,6 +246,37 @@ const handleNotifeeEvent = async ({ type, detail }: any, background: boolean) =>
 export function registerNativeCallBackgroundHandlers() {
   const notifee = Notifee();
   notifee?.default.onBackgroundEvent((e: any) => handleNotifeeEvent(e, true));
+}
+
+// ───────────────────────── incoming with the app open (iOS) ─────────────────────────
+
+/**
+ * iOS: every incoming call rings through VoIP / CallKit, the app open too.
+ * Resolves true once CallKit has this call (the VoIP push arrived), false if
+ * it doesn't within timeoutMs (no VoIP token, push failed): the caller then
+ * rings in the app instead, so a call is never silent.
+ */
+export async function waitForCallKitRinging(callId: string, timeoutMs = 4000): Promise<boolean> {
+  if (Platform.OS !== "ios") return false;
+  const ck = CallKeep();
+  if (!ck) return false;
+  const id = norm(callId);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (nativeCalls.has(id)) return true;
+    try {
+      const calls: any[] = ((await ck.getCalls()) as any[]) || [];
+      if (calls.some((c) => norm(c.callUUID) === id)) {
+        nativeCalls.add(id); // so a hang-up / cancel also ends the CallKit ring
+        return true;
+      }
+    } catch {
+      /* keep polling */
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  logCK(`incoming ${callId}: not on CallKit after ${timeoutMs} ms (no VoIP ring)`);
+  return false;
 }
 
 // ───────────────────────── outgoing (iOS CallKit) ─────────────────────────
@@ -293,6 +362,7 @@ export async function endNativeCall(callId: string | null | undefined, reason: "
     // CXCallEndedReason: 2 remoteEnded, 3 unanswered, 4 answeredElsewhere
     reportEnd(callId, reason === "answered" ? 4 : reason === "missed" ? 3 : 2, reason);
   }
+  if (Platform.OS === "android") releaseCallWake(); // the ring is over or the app took it over
   const notifee = Notifee();
   if (notifee) await notifee.default.cancelNotification(callId).catch(() => undefined);
 }
@@ -302,6 +372,7 @@ export function finishNativeCall(callId: string | null | undefined) {
   if (!callId) return;
   reportEnd(callId, 2, "call finished");
   answeredNatively.delete(callId);
+  if (Platform.OS === "android") releaseCallWake();
   const notifee = Notifee();
   notifee?.default.cancelNotification(callId).catch(() => undefined);
 }

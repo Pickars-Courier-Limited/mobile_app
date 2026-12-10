@@ -34,6 +34,11 @@ export const ENDPOINTS = {
     linkDevice: "/api/v1/notification/devices/link",
     unlinkDevice: "/api/v1/notification/devices/unlink",
   },
+  liveActivity: {
+    registerToken: "/api/v1/notification/devices/live-activity",
+    registerStartToken: "/api/v1/notification/devices/live-activity/start-token",
+    release: "/api/v1/notification/devices/live-activity/release",
+  },
   adminPush: {
     stats: "/api/v1/notification/admin/push/stats",
     broadcast: "/api/v1/notification/admin/push/broadcast",

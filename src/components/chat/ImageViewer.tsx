@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
   image: { width, height: height * 0.8 },
   close: {
     position: "absolute",
-    top: Platform.OS === "ios" ? 56 : 36,
+    top: Platform.OS === "ios" ? 56 : (StatusBar.currentHeight ?? 24) + 12,
     right: 18,
     width: 40,
     height: 40,

@@ -9,6 +9,7 @@ export const CATEGORY_LABEL: Record<SupportCategory, string> = {
   report_ride: "Ride report",
   support: "Support",
   complaint: "Complaint",
+  bug_report: "Bug report",
 };
 
 export function StatusPill({ status }: { status: SupportStatus }) {

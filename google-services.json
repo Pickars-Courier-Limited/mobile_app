@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "166868132081",
+    "project_id": "pickars-courier-limited",
+    "storage_bucket": "pickars-courier-limited.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:166868132081:android:4da4526cfc1f2fea5c8950",
+        "android_client_info": {
+          "package_name": "com.pickars.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBFUgD33M7mRqsB6EsWuSXm9WrXxVt_5x4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:166868132081:android:9b6ec59381bf3c805c8950",
+        "android_client_info": {
+          "package_name": "com.pickarsdriversandroid"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBFUgD33M7mRqsB6EsWuSXm9WrXxVt_5x4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -8,6 +8,7 @@ import React from "react";
 import {
   ActivityIndicator,
   Pressable,
+  ScrollView,
   StyleSheet,
   Switch,
   TextInput,
@@ -270,6 +271,92 @@ export function Segmented<T extends string>({
     </View>
   );
 }
+/**
+ * Horizontally scrollable tab strip (pills). For tab sets that don't fit one
+ * row on small phones: labels never wrap or clip, each tab is ≥ 44 pt tall,
+ * and the selected tab is scrolled into view.
+ */
+export function ScrollTabs<T extends string>({
+  options,
+  value,
+  onChange,
+  style,
+}: {
+  options: { key: T; label: string; icon?: SegmentIcon }[];
+  value: T;
+  onChange: (v: T) => void;
+  style?: ViewStyle;
+}) {
+  const { theme, isDark } = useTheme();
+  const scrollRef = React.useRef<any>(null);
+  const layouts = React.useRef<Record<string, { x: number; width: number }>>({});
+  const [viewport, setViewport] = React.useState(0);
+  const activeBg = isDark ? "#FFFFFF" : "#000000";
+  const activeFg = isDark ? "#000000" : "#FFFFFF";
+  const inactiveFg = theme.muted;
+  const trackBg = theme.surfaceAlt ?? theme.background;
+
+  const reveal = React.useCallback(
+    (key: string, animated = true) => {
+      const l = layouts.current[key];
+      if (!l || !viewport) return;
+      scrollRef.current?.scrollTo({ x: Math.max(0, l.x - (viewport - l.width) / 2), animated });
+    },
+    [viewport],
+  );
+
+  React.useEffect(() => {
+    reveal(value);
+  }, [value, reveal]);
+
+  return (
+    <ScrollView
+      ref={scrollRef}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      onLayout={(e) => setViewport(e.nativeEvent.layout.width)}
+      contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 8, gap: 8 }}
+      style={[{ flexGrow: 0 }, style]}
+      accessibilityRole="tablist"
+    >
+      {options.map((o) => {
+        const on = o.key === value;
+        return (
+          <Pressable
+            key={o.key}
+            onPress={() => onChange(o.key)}
+            onLayout={(e) => {
+              layouts.current[o.key] = { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width };
+              if (on) reveal(o.key, false);
+            }}
+            hitSlop={{ top: 4, bottom: 4 }}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 7,
+              minHeight: 44,
+              paddingHorizontal: 16,
+              borderRadius: 999,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: on ? activeBg : theme.border,
+              backgroundColor: on ? activeBg : trackBg,
+              opacity: !on && pressed ? 0.75 : 1,
+            })}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={o.label}
+          >
+            {renderSegmentIcon(o.icon, on, activeFg, inactiveFg)}
+            <AppText size={13.5} weight={on ? "semibold" : "medium"} color={on ? activeFg : inactiveFg} style={{ color: on ? activeFg : inactiveFg }} numberOfLines={1}>
+              {o.label}
+            </AppText>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
 export function PillButton({
   title,
   onPress,

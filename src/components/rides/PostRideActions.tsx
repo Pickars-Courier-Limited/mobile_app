@@ -42,7 +42,8 @@ export function PostRideActions({
 
   const fg = onDark ? "#FFFFFF" : theme.text;
   const sub = onDark ? "rgba(255,255,255,0.68)" : theme.muted;
-  const bg = onDark ? "rgba(255,255,255,0.10)" : theme.surfaceAlt;
+  // Theme surfaces: white / #121212 buttons on the light / dark ride card.
+  const bg = onDark ? "rgba(255,255,255,0.10)" : theme.surface;
   const border = onDark ? "rgba(255,255,255,0.14)" : theme.border;
 
   const rated = review?.mine;
@@ -76,7 +77,7 @@ export function PostRideActions({
             accessibilityRole="button"
             accessibilityLabel={a.label}
           >
-            <Ionicons name={a.icon} size={18} color={a.key === "rate" && rated ? "#F5B301" : fg} />
+            <Ionicons name={a.icon} size={18} color={a.key === "rate" && rated ? "#F5B301" : a.key === "report" && !onDark ? theme.danger : fg} />
             <AppText size={12} weight="semibold" color={fg} numberOfLines={1} style={{ marginTop: 4 }}>
               {a.label}
             </AppText>

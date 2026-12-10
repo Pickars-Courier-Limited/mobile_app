@@ -2,12 +2,17 @@
  * The one bottom-sheet wrapper for the app (see src/theme/modals.ts).
  * Blurred backdrop, themed surface, drag handle (swipe down to close),
  * safe-area padding, keyboard avoidance and consistent motion.
+ *
+ * Height: at most MODAL.maxHeightRatio (85%) of the screen. The body scrolls
+ * (pass scroll={false} if the content brings its own ScrollView/FlatList), and
+ * `footer` stays pinned below it so primary actions are always reachable.
  */
 import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
   KeyboardAvoidingView,
   Modal,
+  ScrollView,
   PanResponder,
   Platform,
   StyleSheet,
@@ -34,9 +39,13 @@ export type AppBottomModalProps = {
   style?: StyleProp<ViewStyle>;
   /** Called after the close animation finishes. */
   onClosed?: () => void;
+  /** Wrap the body in a ScrollView (default true). Use false when the body has its own scroller. */
+  scroll?: boolean;
+  /** Pinned below the scrolling body (e.g. the primary action buttons). */
+  footer?: React.ReactNode;
 };
 
-export function AppBottomModal({ visible, onClose, children, dismissible = true, hideHandle, style, onClosed }: AppBottomModalProps) {
+export function AppBottomModal({ visible, onClose, children, dismissible = true, hideHandle, style, onClosed, scroll = true, footer }: AppBottomModalProps) {
   const { isDark } = useTheme();
   const c = modalColors(isDark);
   const insets = useSafeAreaInsets();
@@ -89,7 +98,7 @@ export function AppBottomModal({ visible, onClose, children, dismissible = true,
       if (dismissible) onClose();
     }}>
       <BlurBackdrop opacity={fade} onPress={dismissible ? onClose : undefined} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.fill} pointerEvents="box-none">
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height" /* Android is edge-to-edge: the window no longer resizes for the keyboard */} style={s.fill} pointerEvents="box-none">
         <View style={s.fill} pointerEvents="box-none" />
         <Animated.View
           style={[
@@ -109,7 +118,19 @@ export function AppBottomModal({ visible, onClose, children, dismissible = true,
               <View style={[s.handle, { backgroundColor: c.handle }]} />
             </View>
           )}
-          {children}
+          {scroll ? (
+            <ScrollView
+              style={s.body}
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            children
+          )}
+          {footer ? <View style={s.footer}>{footer}</View> : null}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
@@ -119,6 +140,7 @@ export function AppBottomModal({ visible, onClose, children, dismissible = true,
 const s = StyleSheet.create({
   fill: { flex: 1 },
   sheet: {
+    alignSelf: "stretch", // always the full screen width (Modal root), never a parent's width
     borderTopLeftRadius: MODAL.radius,
     borderTopRightRadius: MODAL.radius,
     borderWidth: StyleSheet.hairlineWidth,
@@ -126,6 +148,8 @@ const s = StyleSheet.create({
     paddingHorizontal: MODAL.padding.x,
     paddingTop: MODAL.padding.top,
   },
+  body: { flexGrow: 0, flexShrink: 1 },
+  footer: { paddingTop: 12 },
   handleZone: { position: "absolute", top: 0, left: 0, right: 0, height: 26, alignItems: "center", zIndex: 2 },
   handle: { marginTop: MODAL.handle.top, width: MODAL.handle.width, height: MODAL.handle.height, borderRadius: 3 },
 });

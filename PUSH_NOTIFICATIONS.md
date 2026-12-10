@@ -8,7 +8,7 @@ They do not work in Expo Go.
 
 | Callee state | iOS | Android |
 |---|---|---|
-| App open (foreground) | In-app ringing screen from the live Socket.IO `call:incoming` event. No push is sent. | Same |
+| App open (foreground) | **VoIP push → CallKit rings** (every iOS call rings through VoIP). The in-app screen shows the call without its own ringtone; it rings itself only if CallKit doesn't get the call within 4 s (no VoIP token, push failed). Going to the background mid-ring reuses the same VoIP push. | In-app ringing screen from the live Socket.IO `call:incoming` event. No push is sent. |
 | Background / locked / killed | APNs **VoIP push** (`apns-push-type: voip`, priority 10) sent straight to Apple with `TEAM_ID` + `KEY_ID`/`BUNDLE_ID`/`APN_KEY_PATH` (riders: `DRIVER_*`). PushKit wakes the app; native code reports it to **CallKit** right away, so the system incoming-call screen appears (lock screen too). **No Expo push for the ring.** | High-priority **data-only** Expo/FCM push (no title/body, so Android shows no banner). The background task shows the **Notifee full-screen call UI** on `incoming_calls_fullscreen` (`fullScreenAction`, category CALL, looping ringtone, Accept/Decline, over the lock screen) and registers the call with **react-native-callkeep** (self-managed ConnectionService). |
 | Nobody answers | One normal **"Missed call"** push (`missed_calls` channel) | Same |
 | Caller hangs up / answered elsewhere / timeout | Silent `call_ended` push + socket event → CallKit / full-screen UI removed | Same |
@@ -65,6 +65,11 @@ The apps send `apnsToken` + `apnsEnvironment` with `devices/register`, `devices/
 * Firebase / FCM credentials uploaded to EAS (unchanged).
 * Android 14+: Google Play only lets **calling apps** use full-screen intents by default. If Play doesn't grant it, Android shows a heads-up ringing notification instead (Accept/Decline still work). Declare the full-screen intent use in the Play Console declaration form.
 * Users can turn off the "Incoming calls" channel in system settings; it uses `bypassDnd`, but Do Not Disturb may still mute it depending on the user's DND exceptions.
+* **Killed app:** the entry file is `index.js` (not `expo-router/entry`). On Android it loads `src/services/push/notificationHandler` first, so the background notification task and Notifee's background handler exist when FCM boots the JS headless (no React tree, so `src/app/_layout.tsx` is never evaluated). Don't move those registrations back into a layout or component.
+* **Backgrounded app with a live socket:** `call:incoming` shows the full-screen UI directly; the FCM push for the same call is ignored (deduped by call id).
+* **Ring length:** the Android push carries `ringMs` (relative), so a phone clock that runs ahead can't make the call look expired. iOS payloads don't have it.
+* **Lock screen:** while a call is in progress, `modules/pickars-call-android` keeps MainActivity over the lock screen, even after the app has dismissed the ringing notification.
+* **Customer prompts** (`AndroidCallReadiness`, signed in only): "Full screen notifications" (Android 14+) and battery optimisation / OEM auto-start (Tecno, Infinix, Xiaomi…). Without these, calls can't wake the screen, or FCM never reaches a closed app.
 
 ### Lockfiles
 `package.json` changed: run `npm install` in each app, then rebuild.
@@ -73,6 +78,8 @@ The apps send `apnsToken` + `apnsEnvironment` with `devices/register`, `devices/
 * `plugins/withPickarsCallKit.js` (both apps): adds `PickarsVoipBootstrap.m`, which registers for PushKit at launch and reports every VoIP push to CallKit right away. iOS 13+ requires that, or it terminates the app. AppDelegate is not edited.
 * `react-native-callkeep` and `react-native-voip-push-notification`: iOS only (Android linking disabled in `react-native.config.js`).
 * `@notifee/react-native`: Android full-screen call notification.
+* `plugins/withPickarsCallKit.js` → `MainActivity.kt` (marker `// pickars-call-lockscreen`): the app may show over the lock screen and turn the screen on **only while** a Pickars call notification is active (`incoming_calls_fullscreen`, `incoming_calls` or `pickars_ongoing_call`). Accept from a locked phone opens straight into the in-app call; at any other time the app never shows over the lock screen.
+* Android back on the incoming-call screen no longer declines the call (Accept / Decline only); during a call it minimises to the call pill.
 * `src/services/calls/nativeCallUI.ts`: connects CallKit and Notifee to the in-app call (Answer → auto-accept, red button → hang up or decline, audio session → WebRTC).
 
 ## Known limits / please test on real devices

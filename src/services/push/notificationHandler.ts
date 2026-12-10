@@ -38,6 +38,8 @@ registerNativeCallBackgroundHandlers();
 initNativeCallUI();
 
 // ---------------------------------------------------------------- 1. channels
+// No `sound` key = the phone's default notification sound. (SDK 58 reads
+// sound: "default" as a file named "default" and logs an error for it.)
 if (Platform.OS === "android") {
   const ignore = () => undefined;
   Notifications.setNotificationChannelAsync(CHANNELS.default, {
@@ -45,14 +47,12 @@ if (Platform.OS === "android") {
     importance: Notifications.AndroidImportance.MAX,
     vibrationPattern: [0, 250, 250, 250],
     lightColor: "#FF231F7C",
-    sound: "default",
   }).catch(ignore);
   Notifications.setNotificationChannelAsync(CHANNELS.messages, {
     name: "Ride messages",
     description: "Messages between you and your rider/customer",
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 200, 120, 200],
-    sound: "default",
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
   }).catch(ignore);
   Notifications.setNotificationChannelAsync(CHANNELS.incomingCalls, {
@@ -72,7 +72,6 @@ if (Platform.OS === "android") {
   Notifications.setNotificationChannelAsync(CHANNELS.missedCalls, {
     name: "Missed calls",
     importance: Notifications.AndroidImportance.HIGH,
-    sound: "default",
   }).catch(ignore);
 }
 
@@ -145,15 +144,18 @@ TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async ({ data, error }: any
       return Notifications.BackgroundNotificationTaskResult.NewData;
     }
     // Android data-only ring → full-screen call notification (lock screen too).
+    // The app is not on screen, so the full-screen UI must show even if the
+    // live socket already delivered this call to CallContext: in the
+    // background CallContext does not ring, it relies on this UI.
+    // (showAndroidIncomingCall ignores a call it is already showing.)
     if (pushData.type === "incoming_call" && pushData.callId && Platform.OS === "android" && !isAppActive()) {
-      if (!notificationState.isCallShownInApp(pushData.callId)) {
-        await showAndroidIncomingCall({
-          callId: pushData.callId,
-          callerName: pushData.callerName,
-          rideId: pushData.rideId,
-          expiresAt: pushData.expiresAt ? Number(pushData.expiresAt) : null,
-        });
-      }
+      await showAndroidIncomingCall({
+        callId: pushData.callId,
+        callerName: pushData.callerName,
+        rideId: pushData.rideId,
+        expiresAt: pushData.expiresAt ? Number(pushData.expiresAt) : null,
+        ringMs: pushData.ringMs ? Number(pushData.ringMs) : null,
+      });
       return Notifications.BackgroundNotificationTaskResult.NewData;
     }
   } catch (err) {

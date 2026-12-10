@@ -219,8 +219,18 @@ export default function RideHistory() {
         ride.pickup?.pickupAddress ||
         "Unknown location";
 
+      const pickupCount = Array.isArray(ride.pickups) && ride.pickups.length ? ride.pickups.length : 1;
+      const dropCount = ride.deliveryDropoff?.length || 0;
+      const stopsLabel =
+        ride.deliveryMode === "multi_pickup" && pickupCount > 1
+          ? `${pickupCount} pickups → 1 drop-off`
+          : dropCount > 1
+            ? `1 pickup → ${dropCount} drop-offs`
+            : "";
+
       const processedRide = {
         id: ride._id,
+        stopsLabel,
         trackingId: ride.trackingId,
         trackingCode: trackingCodeOf(ride),
         address: primaryAddress,
@@ -385,11 +395,18 @@ export default function RideHistory() {
 
   const handleRebook = async (ride: any) => {
     try {
-      const distanceDetails = {
-        pickupLat: ride.fullRide.pickup?.pickupLatitude,
-        pickupLng: ride.fullRide.pickup?.pickupLongitude,
-        deliveryPoints: ride.fullRide.deliveryDropoff || [],
-      };
+      const full = ride.fullRide;
+      const multiPickup = full.deliveryMode === "multi_pickup" && Array.isArray(full.pickups) && full.pickups.length > 1;
+      const distanceDetails = multiPickup
+        ? {
+            pickups: full.pickups.map((p: any) => ({ lat: p.pickupLatitude, lng: p.pickupLongitude })),
+            deliveryPoints: (full.deliveryDropoff || []).slice(0, 1).map((d: any) => ({ lat: d.deliveryLatitude, lng: d.deliveryLongitude })),
+          }
+        : {
+            pickupLat: full.pickup?.pickupLatitude,
+            pickupLng: full.pickup?.pickupLongitude,
+            deliveryPoints: full.deliveryDropoff || [],
+          };
 
       // 1. Calculate price/distance
       const result = await dispatch(
@@ -406,6 +423,23 @@ export default function RideHistory() {
           distance: result.totalDistanceInKm?.toString() || "",
           rideHistory: JSON.stringify(result.rideHistory || null),
           fromHistory: "true",
+          isSurge: result?.isSurge === true ? "true" : "false",
+          ...(multiPickup
+            ? {
+                deliveryMode: "multi_pickup",
+                pickupLocations: JSON.stringify(
+                  full.pickups.map((p: any) => ({
+                    pickupLatitude: p.pickupLatitude,
+                    pickupLongitude: p.pickupLongitude,
+                    pickupAddress: p.pickupAddress,
+                    senderName: p.senderName,
+                    senderPhoneNumber: p.senderPhoneNumber,
+                    notes: p.notes,
+                    items: p.items,
+                  })),
+                ),
+              }
+            : {}),
         },
       });
     } catch (error) {
@@ -486,6 +520,11 @@ export default function RideHistory() {
             >
               {item.address}
             </AppText>
+            {!!item.stopsLabel && (
+              <AppText size={12} weight="semibold" color={tc("#666")} style={{ marginBottom: 4 }}>
+                {item.stopsLabel}
+              </AppText>
+            )}
             <AppText
               size={14}
               weight="regular"

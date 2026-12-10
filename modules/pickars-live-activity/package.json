@@ -1,0 +1,6 @@
+{
+  "name": "pickars-live-activity",
+  "version": "1.0.0",
+  "private": true,
+  "description": "iOS-only ActivityKit bridge: starts, updates and ends the delivery Live Activity (Lock Screen + Dynamic Island) and hands the app its APNs update / push-to-start tokens. No Android code."
+}

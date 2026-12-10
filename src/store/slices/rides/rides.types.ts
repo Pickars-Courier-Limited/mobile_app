@@ -34,6 +34,19 @@ export interface Ride {
     choices?: unknown;
     totalDistanceInKm?: unknown;
   };
+  /** "multi_pickup": several pickups → one drop-off; `pickup` mirrors pickups[0]. */
+  deliveryMode?: "multi_dropoff" | "multi_pickup";
+  pickups?: {
+    pickupLatitude: number;
+    pickupLongitude: number;
+    pickupAddress: string;
+    senderName?: string;
+    senderPhoneNumber?: string;
+    notes?: string;
+    items?: { itemName: string }[];
+  }[];
+  /** Server fare breakdown: one leg per stop, each ≥ ₦3,000, summed into totalPrice. */
+  priceBreakdown?: { legs: { distanceKm: number; fare: number }[]; baseTotal: number; optionId?: string };
   rider?: RideRiderSummary;
   status: string;
   createdAt: string;

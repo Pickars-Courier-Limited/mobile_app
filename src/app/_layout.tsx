@@ -8,7 +8,9 @@ import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useState } from "react";
 import { Platform, View, StyleSheet, Linking, Modal } from "react-native";
-import * as Updates from "expo-updates";
+import Constants from "expo-constants";
+import { useOtaUpdates } from "@/services/updates/useOtaUpdates";
+import { compareVersions } from "@/utils/semver";
 
 import axios from "axios";
 import NetInfo from "@react-native-community/netinfo";
@@ -16,8 +18,11 @@ import NetInfo from "@react-native-community/netinfo";
 // Contexts
 import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
 import { AppOpenTracker } from "@/components/app/AppOpenTracker";
+import { ShakeToReport } from "@/components/app/ShakeToReport";
 import { AppAlertHost, showAlert } from "@/components/modals/AppAlert";
 import { WalletSync } from "@/components/app/WalletSync";
+import { AndroidCallReadiness } from "@/components/app/AndroidCallReadiness";
+import { LiveActivityBridge } from "@/components/app/LiveActivityBridge";
 import { StatusBar as ExpoStatusBar } from "expo-status-bar";
 import { ToastProvider } from "@/contexts/ToastContext";
 import { LocationProvider } from "@/contexts/LocationContext";
@@ -106,27 +111,8 @@ export default function RootLayout() {
 
   // Tapping a push: chat → open chat; missed call → open the ride.
 
-  // Check for Expo OTA Updates on mount
-  useEffect(() => {
-    async function checkForExpoUpdates() {
-      if (__DEV__) {
-        return;
-      }
-      try {
-        const update = await Updates.checkForUpdateAsync();
-        if (update.isAvailable) {
-          console.log("📥 Downloading new OTA update...");
-          await Updates.fetchUpdateAsync();
-          console.log("✅ OTA update downloaded. Reloading app...");
-          await Updates.reloadAsync();
-        }
-      } catch (error) {
-        console.log("❌ Error checking for Expo OTA update:", error);
-      }
-    }
-
-    checkForExpoUpdates();
-  }, []);
+  // Over-the-air updates (EAS Update) — see services/updates/useOtaUpdates.ts
+  useOtaUpdates();
 
   // Network Listener
   useEffect(() => {
@@ -174,10 +160,14 @@ export default function RootLayout() {
 
       if (response.data.success) {
         const data = response.data;
-        const currentAppVersion = "1.0.0"; // ← Update this with your current version
+        // This build's version (app.json "version", e.g. 32.0.0).
+        const currentAppVersion = Constants.expoConfig?.version ?? "0.0.0";
+        // Store has a newer build → prompt; below the minimum → forced update.
+        const newerInStore = data.updateAvailable !== false && compareVersions(data.currentVersion, currentAppVersion) > 0;
+        const belowMinimum = compareVersions(currentAppVersion, data.minRequiredVersion) < 0;
 
-        if (data.updateAvailable && data.currentVersion !== currentAppVersion) {
-          setUpdateData(data);
+        if (newerInStore || belowMinimum) {
+          setUpdateData({ ...data, forceUpdate: belowMinimum || (data.forceUpdate === true && newerInStore) });
           setShowUpdateModal(true);
         }
       }
@@ -247,7 +237,11 @@ export default function RootLayout() {
                 <NotificationDeepLinkBridge />
                 <ThemedStack />
                 <AppOpenTracker />
+                <ShakeToReport />
                 <WalletSync />
+                {/* iOS Live Activities: draft reminder + live delivery card. */}
+                {Platform.OS === "ios" && <LiveActivityBridge />}
+                {Platform.OS === "android" && <AndroidCallReadiness />}
 
                 <NoInternetModal
                   visible={showNoInternetModal}

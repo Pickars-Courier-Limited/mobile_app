@@ -42,6 +42,8 @@ import {
   Phone,
   Wallet,
   Settings as SettingsIcon,
+  Trash2,
+  MapPin,
 } from "lucide-react-native";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AppText } from "@/components/texts/AppText";
@@ -191,7 +193,7 @@ function ConfirmBottomModal({
             />
           </View>
 
-          <View style={styles.alertBody}>
+          <ScrollView style={styles.sheetBody} contentContainerStyle={styles.alertBody} bounces={false} showsVerticalScrollIndicator={false}>
             <View
               style={[
                 styles.alertIconWrap,
@@ -269,7 +271,7 @@ function ConfirmBottomModal({
                 </AppText>
               </Pressable>
             </View>
-          </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -475,7 +477,13 @@ function EditProfileModal({
               </Pressable>
             </View>
 
-            <View style={{ paddingHorizontal: 22, paddingTop: 12, gap: 18 }}>
+            <ScrollView
+              style={styles.sheetBody}
+              contentContainerStyle={{ paddingHorizontal: 22, paddingTop: 12, gap: 18 }}
+              keyboardShouldPersistTaps="handled"
+              bounces={false}
+              showsVerticalScrollIndicator={false}
+            >
               <View>
                 <AppText
                   size={12}
@@ -591,7 +599,7 @@ function EditProfileModal({
                   </AppText>
                 </Pressable>
               </View>
-            </View>
+            </ScrollView>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -611,6 +619,7 @@ export default function ProfilePage() {
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarProgress, setAvatarProgress] = useState(0);
+  const [showRemovePhoto, setShowRemovePhoto] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [updatingProfile, setUpdatingProfile] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
@@ -760,6 +769,28 @@ export default function ProfilePage() {
     }
   };
 
+  const removeAvatar = async () => {
+    setShowRemovePhoto(false);
+    if (avatarBusy || !profile?.imageUrl) return;
+    const previous = profile.imageUrl;
+    setProfile((p: any) => ({ ...p, imageUrl: null }));
+    setAvatarBusy(true);
+    try {
+      await accountApi.removeAvatar();
+      await applyProfile({ imageUrl: null });
+      toast.addToast("Your profile photo was removed.", "success", "Photo removed");
+    } catch (e: any) {
+      setProfile((p: any) => ({ ...p, imageUrl: previous }));
+      toast.addToast(
+        e?.response?.data?.message || e?.message || "Couldn't remove your photo.",
+        "error",
+        "Remove failed",
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
   const fullName = [
     capitalize(profile?.firstName),
     capitalize(profile?.lastName),
@@ -775,8 +806,6 @@ export default function ProfilePage() {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar
-        translucent
-        backgroundColor="transparent"
         barStyle={isDark ? "light-content" : "dark-content"}
       />
 
@@ -860,6 +889,24 @@ export default function ProfilePage() {
               </>
             )}
           </View>
+
+          {!!profile?.imageUrl && !avatarBusy && (
+            <Pressable
+              onPress={() => setShowRemovePhoto(true)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Remove profile photo"
+              style={[
+                styles.removePhotoPill,
+                { backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.05)" },
+              ]}
+            >
+              <Trash2 size={12} color={theme.textSecondary} />
+              <AppText size={12} weight="medium" color={theme.textSecondary}>
+                Remove photo
+              </AppText>
+            </Pressable>
+          )}
 
           {loadingProfile && !profile ? (
             <View style={{ alignItems: "center", marginTop: 14, gap: 8 }}>
@@ -972,6 +1019,12 @@ export default function ProfilePage() {
                 }
               />
               <MenuItem
+                icon={<MapPin size={18} color={theme.textSecondary} />}
+                label="Delivery Locations"
+                description="Saved pickups & drop-offs from your deliveries"
+                onPress={() => router.push("/(sidebar)/delivery_places")}
+              />
+              <MenuItem
                 icon={<SettingsIcon size={18} color={theme.textSecondary} />}
                 label="Settings"
                 description="Theme, promotional emails and more"
@@ -1046,6 +1099,18 @@ export default function ProfilePage() {
       />
 
       <ConfirmBottomModal
+        visible={showRemovePhoto}
+        onClose={() => setShowRemovePhoto(false)}
+        icon={<Trash2 size={22} color={tc(ACCENT)} />}
+        title="Remove profile photo?"
+        message="Your photo will be replaced with the default avatar. You can add a new one any time."
+        confirmLabel="Remove photo"
+        cancelLabel="Keep photo"
+        danger
+        onConfirm={removeAvatar}
+      />
+
+      <ConfirmBottomModal
         visible={showBlockedNotifPrompt}
         onClose={() => setShowBlockedNotifPrompt(false)}
         icon={<Bell size={22} color={theme.text} />}
@@ -1085,6 +1150,15 @@ const styles = themedSheet({
   heroSection: {
     alignItems: "center",
     marginBottom: 24,
+  },
+  removePhotoPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
   avatarRing: {
     width: 88,
@@ -1167,7 +1241,9 @@ const styles = themedSheet({
   modalContent: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
+    maxHeight: "85%",
   },
+  sheetBody: { flexGrow: 0, flexShrink: 1 },
   sheetHandleWrap: {
     alignItems: "center",
     paddingTop: 10,
