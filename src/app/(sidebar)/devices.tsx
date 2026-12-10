@@ -57,7 +57,12 @@ export default function DevicesScreen() {
   );
 
   const current = devices?.find((d) => d.current);
-  const others = devices?.filter((d) => !d.current) ?? [];
+  const others = devices?.filter((d) => !d.current && !d.signedOutAt) ?? [];
+  const past = devices?.filter((d) => !d.current && d.signedOutAt) ?? [];
+  const when = (iso: string) => {
+    const t = new Date(iso);
+    return `${t.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${t.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  };
   const ic = (d: SignedInDevice) =>
     d.platform === "android" ? (
       <TabletSmartphone size={19} color={theme.textSecondary} strokeWidth={1.8} />
@@ -99,7 +104,7 @@ export default function DevicesScreen() {
         }
       >
         <AppText style={[s.intro, { color: theme.textSecondary }]}>
-          Phones signed in to your Pickars account. Calls and delivery updates go to the one you signed in on last.
+          Your Pickars account stays signed in on one phone at a time. Signing in on a new phone signs the others out, and calls and delivery updates follow you there.
         </AppText>
 
         {error ? <AppText style={[s.error, { color: theme.danger }]}>{error}</AppText> : null}
@@ -129,8 +134,27 @@ export default function DevicesScreen() {
           </Group>
         ) : null}
 
-        {devices && !others.length && !error ? (
-          <AppText style={[s.intro, { color: theme.textSecondary, marginTop: 8 }]}>You're not signed in anywhere else.</AppText>
+        {past.length ? (
+          <Group title="Signed out" index={2}>
+            {past.map((d) => (
+              <Row
+                key={d.id}
+                icon={ic(d)}
+                label={title(d)}
+                description={[
+                  detail(d),
+                  `${d.signedOutReason === "signed_in_elsewhere" ? "Signed out when you signed in on another phone" : "Signed out"} · ${when(d.signedOutAt as string)}`,
+                ]
+                  .filter(Boolean)
+                  .join("\n")}
+                value="Signed out"
+              />
+            ))}
+          </Group>
+        ) : null}
+
+        {devices && !others.length && !past.length && !error ? (
+          <AppText style={[s.intro, { color: theme.textSecondary, marginTop: 8 }]}>No other phones have used your account.</AppText>
         ) : null}
 
         {others.length > 1 ? (

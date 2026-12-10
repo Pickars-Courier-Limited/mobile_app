@@ -10,6 +10,9 @@ export interface SignedInDevice {
   lastSeenAt: string;
   /** The phone you're holding. */
   current: boolean;
+  /** Set once the phone was signed out. */
+  signedOutAt: string | null;
+  signedOutReason: "signed_in_elsewhere" | "signed_out" | null;
 }
 
 export const devicesApi = {
