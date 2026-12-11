@@ -24,11 +24,13 @@ private let cardBlack = Color(red: 0.055, green: 0.055, blue: 0.065)
 private let soft = Color.white.opacity(0.6)
 private let faint = Color.white.opacity(0.12)
 
+/// Fixed sizes: the Lock Screen card has a hard height limit (~160 pt), so its
+/// text must not grow with the phone's text-size setting.
 private enum Lufga {
-  static func regular(_ size: CGFloat) -> Font { .custom("Lufga-Regular", size: size) }
-  static func medium(_ size: CGFloat) -> Font { .custom("Lufga-Medium", size: size) }
-  static func semibold(_ size: CGFloat) -> Font { .custom("Lufga-SemiBold", size: size) }
-  static func bold(_ size: CGFloat) -> Font { .custom("Lufga-Bold", size: size) }
+  static func regular(_ size: CGFloat) -> Font { .custom("Lufga-Regular", fixedSize: size) }
+  static func medium(_ size: CGFloat) -> Font { .custom("Lufga-Medium", fixedSize: size) }
+  static func semibold(_ size: CGFloat) -> Font { .custom("Lufga-SemiBold", fixedSize: size) }
+  static func bold(_ size: CGFloat) -> Font { .custom("Lufga-Bold", fixedSize: size) }
 }
 
 // MARK: - Widget
@@ -139,6 +141,9 @@ struct LockScreenCard: View {
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 13)
+    // Never taller than iOS allows (160 pt); clip rather than be cut off unevenly.
+    .frame(maxHeight: 158, alignment: .top)
+    .dynamicTypeSize(.large)
   }
 
   private var dropText: String {
