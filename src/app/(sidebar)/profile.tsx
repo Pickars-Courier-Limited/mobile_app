@@ -511,6 +511,8 @@ function EditProfileModal({
                     style={[
                       styles.input,
                       {
+                        borderWidth: 1,
+                        borderColor: theme.inputBorder,
                         color: theme.text,
                         fontFamily: BODY_FONT,
                         letterSpacing: 0,
@@ -550,6 +552,8 @@ function EditProfileModal({
                     style={[
                       styles.input,
                       {
+                        borderWidth: 1,
+                        borderColor: theme.inputBorder,
                         color: theme.text,
                         fontFamily: BODY_FONT,
                         letterSpacing: 0,

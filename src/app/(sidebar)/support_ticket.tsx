@@ -290,7 +290,7 @@ export default function SupportTicketScreen() {
                   keyboardAppearance={isDark ? "dark" : "light"}
                   multiline
                   maxLength={2000}
-                  style={[styles.input, { color: theme.text, backgroundColor: theme.surfaceAlt, fontFamily: "Lufga-Regular", letterSpacing: 0 }]}
+                  style={[styles.input, { borderWidth: 1, borderColor: theme.inputBorder, color: theme.text, backgroundColor: theme.surfaceAlt, fontFamily: "Lufga-Regular", letterSpacing: 0 }]}
                 />
                 <Pressable
                   onPress={send}

@@ -192,7 +192,7 @@ export function AdminPushPanel() {
       autoCorrect={!opts.plain && !opts.mono}
       style={[[{ fontFamily: "Lufga-Regular" }, [
         styles.input,
-        { backgroundColor: tbg(c.input, "input"), color: tc(c.text, "text") },
+        { backgroundColor: tbg(c.input, "input"), color: tc(c.text, "text"), borderWidth: 1, borderColor: isDark ? "#FFFFFF45" : "#66666645" },
         opts.multiline && styles.multiline,
         opts.mono && { fontFamily: MONO, fontSize: 13 },
       ]], { letterSpacing: 0 }]}

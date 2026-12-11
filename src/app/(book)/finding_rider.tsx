@@ -3012,7 +3012,7 @@ export default function FindingRider() {
                 postModalStyles.input,
                 {
                   color: tc(MONO_INK),
-                  borderColor: tbd(MONO_LINE),
+                  borderColor: isDark ? "#FFFFFF45" : "#66666645",
                   backgroundColor: tbg(CARD_SURFACE),
                 },
               ]}
@@ -3157,7 +3157,7 @@ export default function FindingRider() {
                 postModalStyles.input,
                 {
                   color: tc(MONO_INK),
-                  borderColor: tbd(MONO_LINE),
+                  borderColor: isDark ? "#FFFFFF45" : "#66666645",
                   backgroundColor: tbg(CARD_SURFACE),
                 },
               ]}

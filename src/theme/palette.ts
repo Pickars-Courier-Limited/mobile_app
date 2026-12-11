@@ -48,7 +48,7 @@ export const lightTheme = {
   inputBackground: "#F4F4F4",
   inputPlaceholder: "#737373",
   /** Text-field outline. */
-  inputBorder: "#E5E5E5",
+  inputBorder: "#66666645",
   newBg: "#FFFFFF",
 };
 

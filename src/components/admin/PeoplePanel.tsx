@@ -87,7 +87,7 @@ function Field({ label, value, onChange, keyboard, caps = "words" }: { label: st
         keyboardType={keyboard}
         autoCapitalize={caps}
         placeholderTextColor={c.theme.muted}
-        style={[s.input, { backgroundColor: c.field, color: c.theme.text }]}
+        style={[s.input, { backgroundColor: c.field, color: c.theme.text, borderWidth: 1, borderColor: c.theme.inputBorder }]}
       />
     </View>
   );
@@ -430,7 +430,7 @@ export function RidersPanel() {
         </View>
       ) : null}
 
-      <View style={[s.search, { backgroundColor: c.card }]}>
+      <View style={[s.search, { backgroundColor: c.card, borderWidth: 1, borderColor: c.theme.inputBorder }]}>
         <Ionicons name="search" size={17} color={c.theme.muted} />
         <TextInput value={q} onChangeText={setQ} placeholder="Name, phone, plate or NIN" placeholderTextColor={c.theme.muted} style={[s.searchInput, { color: c.theme.text }]} autoCapitalize="none" />
       </View>
@@ -529,7 +529,7 @@ export function CustomersPanel() {
 
   return (
     <View>
-      <View style={[s.search, { backgroundColor: c.card }]}>
+      <View style={[s.search, { backgroundColor: c.card, borderWidth: 1, borderColor: c.theme.inputBorder }]}>
         <Ionicons name="search" size={17} color={c.theme.muted} />
         <TextInput value={q} onChangeText={setQ} placeholder="Name, phone or email" placeholderTextColor={c.theme.muted} style={[s.searchInput, { color: c.theme.text }]} autoCapitalize="none" />
       </View>
