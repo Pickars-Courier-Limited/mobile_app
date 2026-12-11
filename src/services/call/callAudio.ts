@@ -33,9 +33,14 @@ export const callAudio = {
     safe(() => InCall?.stopRingtone());
   },
 
-  /** Outgoing call: audio session + "ringing" tone in the earpiece. */
+  /**
+   * Outgoing call: audio session + the Pickars ringback tone
+   * (assets/sounds/incallmanager_ringback.mp3, packed by plugins/withCallRingback),
+   * looping until the other person answers (startActive), declines or the call
+   * ends (stopAll).
+   */
   startOutgoing() {
-    safe(() => InCall?.start({ media: "audio", auto: true, ringback: "_DTMF_" }));
+    safe(() => InCall?.start({ media: "audio", auto: true, ringback: "_BUNDLE_" }));
     safe(() => InCall?.setKeepScreenOn(true));
   },
 

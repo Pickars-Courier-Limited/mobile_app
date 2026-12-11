@@ -130,7 +130,8 @@
       ],
       "expo-task-manager",
       "./plugins/withPickarsCallKit",
-      "./plugins/withPickarsLiveActivity"
+      "./plugins/withPickarsLiveActivity",
+      "./plugins/withCallRingback"
     ],
     "experiments": {
       "typedRoutes": true,
