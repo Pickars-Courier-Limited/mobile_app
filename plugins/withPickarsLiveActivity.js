@@ -37,6 +37,8 @@ const DEPLOYMENT_TARGET = "16.4";
 /** Where the hand-written widget sources live in the repo. */
 const SOURCE_DIR = path.join("targets", TARGET_NAME);
 const ASSET_CATALOG = "Assets.xcassets";
+/** Lufga, bundled into the widget (a widget can't read the app's fonts). */
+const WIDGET_FONTS = ["LufgaRegular.ttf", "LufgaMedium.ttf", "LufgaSemiBold.ttf", "LufgaBold.ttf"];
 /** The attributes file shared with the app target (single source of truth). */
 const SHARED_ATTRIBUTES = path.join(
   "modules",
@@ -96,6 +98,13 @@ const EXTENSION_INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
   <string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key>
   <string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>UIAppFonts</key>
+  <array>
+    <string>LufgaRegular.ttf</string>
+    <string>LufgaMedium.ttf</string>
+    <string>LufgaSemiBold.ttf</string>
+    <string>LufgaBold.ttf</string>
+  </array>
   <key>NSExtension</key>
   <dict>
     <key>NSExtensionPointIdentifier</key>
@@ -157,6 +166,11 @@ const withWidgetSources = (config) =>
       if (fs.existsSync(catalog)) {
         fs.rmSync(path.join(destDir, ASSET_CATALOG), { recursive: true, force: true });
         fs.cpSync(catalog, path.join(destDir, ASSET_CATALOG), { recursive: true });
+      }
+
+      for (const font of WIDGET_FONTS) {
+        const from = path.join(projectRoot, "assets/fonts", font);
+        if (fs.existsSync(from)) fs.copyFileSync(from, path.join(destDir, font));
       }
 
       // The ActivityAttributes the app target also compiles. Copied (not
@@ -235,6 +249,11 @@ const withWidgetTarget = (config) =>
     if (fs.existsSync(path.join(c.modRequest.platformProjectRoot, TARGET_NAME, ASSET_CATALOG))) {
       project.addResourceFile(ASSET_CATALOG, { target: target.uuid }, group.uuid);
     }
+    WIDGET_FONTS.forEach((font) => {
+      if (fs.existsSync(path.join(c.modRequest.platformProjectRoot, TARGET_NAME, font))) {
+        project.addResourceFile(font, { target: target.uuid }, group.uuid);
+      }
+    });
     ["WidgetKit.framework", "SwiftUI.framework", "ActivityKit.framework"].forEach((fw) =>
       project.addFramework(fw, { target: target.uuid, weak: fw === "ActivityKit.framework" })
     );

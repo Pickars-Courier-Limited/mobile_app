@@ -94,11 +94,24 @@ const progressFor = (state: DeliveryActivityState) =>
 
 const short = (address: string) => String(address || "").split(",")[0];
 
+/** Notification text allows simple HTML; keep user text from being read as tags. */
+const esc = (t: string) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Same shape as the iOS card: "Arriving in 4 minutes", then plate · rider · vehicle, then price. */
+const titleFor = (state: DeliveryActivityState) => {
+  const done = state.stage === "delivered" || state.stage === "cancelled";
+  const mins = state.etaAt && state.etaAt > Date.now() ? Math.max(1, Math.round((state.etaAt - Date.now()) / 60000)) : state.etaMinutes;
+  if (!done && mins) return mins <= 1 ? "Arriving now" : `Arriving in ${mins} minutes`;
+  return state.headline;
+};
+
 const bodyFor = (attrs: DeliveryActivityAttributes, state: DeliveryActivityState) => {
-  const rider = [state.riderName, state.riderPlate].filter(Boolean).join(" · ");
-  const lines = [state.detail, rider && !state.detail.includes(rider) ? rider : ""].filter(Boolean);
-  const route = `${short(attrs.pickupAddress)} → ${short(attrs.dropoffAddress)}`;
-  return { body: lines.join("\n") || route, route };
+  const plate = state.riderPlate ? `<b>${esc(String(state.riderPlate).toUpperCase())}</b>` : "";
+  const who = [state.riderName, state.riderVehicle].filter(Boolean).map((x) => esc(String(x))).join(" · ");
+  const line1 = [plate, who].filter(Boolean).join("  ") || esc(state.detail || "");
+  const price = state.priceLabel ? `<b>${esc(state.priceLabel)}</b> ${state.isPaid ? "· Paid" : "· Due"}` : "";
+  const route = `${esc(short(attrs.pickupAddress))} → <font color="${BRAND_RED}">${esc(short(attrs.dropoffAddress))}</font>`;
+  return { body: line1 || route, route, price };
 };
 
 const display = async (
@@ -110,16 +123,16 @@ const display = async (
   if (!n) return false;
   await ensureChannels();
   const { default: api, AndroidStyle, AndroidVisibility, AndroidCategory } = n;
-  const { body, route } = bodyFor(attrs, state);
+  const { body, route, price } = bodyFor(attrs, state);
   const etaFuture = !!state.etaAt && state.etaAt > Date.now();
   const finished = state.stage === "delivered" || state.stage === "cancelled";
-  const title = opts.alert?.title ?? state.headline;
+  const title = `<b>${esc(opts.alert?.title ?? titleFor(state))}</b>`;
 
   await api.displayNotification({
     id: attrs.orderRef,
     title,
     subtitle: state.priceLabel ?? undefined,
-    body: opts.alert?.body ?? body,
+    body: opts.alert ? esc(opts.alert.body) : body,
     data: { type: "live_delivery", orderRef: attrs.orderRef, kind: attrs.kind, stage: state.stage, url: attrs.deepLink },
     android: {
       channelId: opts.alert ? ALERT_CHANNEL : QUIET_CHANNEL,
@@ -137,7 +150,7 @@ const display = async (
         ? { timestamp: state.etaAt!, showChronometer: true, chronometerDirection: "down" as const }
         : {}),
       progress: finished ? undefined : { max: 100, current: progressFor(state) },
-      style: { type: AndroidStyle.BIGTEXT, text: `${opts.alert?.body ?? body}\n${route}` },
+      style: { type: AndroidStyle.BIGTEXT, text: [opts.alert ? esc(opts.alert.body) : body, route, price].filter(Boolean).join("<br/>") },
       pressAction: { id: "default", launchActivity: "default" },
       ...(opts.dismissAfterMs ? { timeoutAfter: opts.dismissAfterMs } : {}),
     },
