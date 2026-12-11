@@ -31,6 +31,7 @@
       }
     },
     "android": {
+      "allowBackup": false,
       "versionCode": 37,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",

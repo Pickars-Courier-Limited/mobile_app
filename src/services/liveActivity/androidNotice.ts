@@ -185,7 +185,7 @@ const wirePress = () => {
   pressWired = true;
   n.default.onForegroundEvent(({ type, detail }) => {
     const d = detail.notification?.data as Record<string, string> | undefined;
-    if (type === n.EventType.PRESS && d?.type === "live_delivery" && d.url) {
+    if (type === n.EventType.PRESS && d?.type === "live_delivery" && d.url && /^pickars[a-z]*:\/\//i.test(d.url)) {
       Linking.openURL(d.url).catch(() => undefined);
     }
   });
