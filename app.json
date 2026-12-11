@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pickars",
     "slug": "Pickars",
-    "version": "38.0.0",
+    "version": "39.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pickars",
@@ -15,7 +15,7 @@
     "ios": {
       "bundleIdentifier": "com.pickars.app",
       "deploymentTarget": "16.4",
-      "buildNumber": "38",
+      "buildNumber": "39",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
@@ -32,7 +32,7 @@
     },
     "android": {
       "allowBackup": false,
-      "versionCode": 38,
+      "versionCode": 39,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "monochromeImage": "./assets/images/adaptive-icon-monochrome.png",

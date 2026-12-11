@@ -92,7 +92,8 @@ struct LockScreenCard: View {
           .font(Lufga.semibold(15))
           .foregroundStyle(.white)
         Spacer(minLength: 6)
-        if let plate = state.riderPlate, !plate.isEmpty {
+        // The plate when there's a rider; otherwise (the Riders app) the tracking code.
+        if let plate = state.riderPlate?.isEmpty == false ? state.riderPlate : attributes.trackingId {
           Text(plate.uppercased())
             .font(Lufga.bold(13))
             .tracking(1.1)
@@ -151,7 +152,7 @@ struct LockScreenCard: View {
   private var secondLine: String? {
     let d = state.detail.trimmingCharacters(in: .whitespaces)
     if d.isEmpty { return state.stage == .draft ? "Tap to finish your booking" : nil }
-    for repeatWord in [state.riderPlate, state.riderName] {
+    for repeatWord in [state.riderPlate, state.riderName, state.riderName?.components(separatedBy: " · ").last] {
       if let w = repeatWord, !w.isEmpty, d.localizedCaseInsensitiveContains(w) { return nil }
     }
     return d
