@@ -105,15 +105,12 @@ const EXTENSION_INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
-const entitlementsFor = (group) => `<?xml version="1.0" encoding="UTF-8"?>
+// No App Group: nothing reads shared data yet, and a group needs an extra
+// Apple capability on both App IDs (it broke the store builds).
+const entitlementsFor = () => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict>
-  <key>com.apple.security.application-groups</key>
-  <array>
-    <string>${group}</string>
-  </array>
-</dict>
+<dict/>
 </plist>
 `;
 
@@ -368,5 +365,5 @@ const withWidgetTarget = (config) =>
 
 module.exports = (config) =>
   withWidgetTarget(
-    withWidgetSources(withNodeBinary(withAppGroup(withLiveActivityInfoPlist(config))))
+    withWidgetSources(withNodeBinary(withLiveActivityInfoPlist(config)))
   );

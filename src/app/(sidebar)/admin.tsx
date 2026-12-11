@@ -22,6 +22,7 @@ import { DispatcherToggle } from "@/components/admin/DispatcherToggle";
 import { PickupPhotoToggle } from "@/components/admin/PickupPhotoToggle";
 import { RidersPanel, CustomersPanel } from "@/components/admin/PeoplePanel";
 import { ServerInfoCard } from "@/components/admin/ServerInfoCard";
+import { WhatsAppLinkCard } from "@/components/admin/WhatsAppLinkCard";
 import { DriverRatingsToggle } from "@/components/admin/DriverRatingsToggle";
 import { DeliveryPinBypassToggle } from "@/components/admin/DeliveryPinBypassToggle";
 import { SurgePricingToggle } from "@/components/admin/SurgePricingToggle";
@@ -110,6 +111,7 @@ export default function AdminScreen() {
               {tab === "push" && (
                 <>
                   {canCalls && <ServerInfoCard />}
+                  {canCalls && <WhatsAppLinkCard />}
                   {canCalls && <DispatcherToggle />}
                   {canCalls && <PickupPhotoToggle />}
                   {canCalls && <SurgePricingToggle />}

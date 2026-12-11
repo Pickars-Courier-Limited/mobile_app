@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pickars",
     "slug": "Pickars",
-    "version": "37.0.0",
+    "version": "38.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pickars",
@@ -15,7 +15,7 @@
     "ios": {
       "bundleIdentifier": "com.pickars.app",
       "deploymentTarget": "16.4",
-      "buildNumber": "37",
+      "buildNumber": "38",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
@@ -32,7 +32,7 @@
     },
     "android": {
       "allowBackup": false,
-      "versionCode": 37,
+      "versionCode": 38,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "monochromeImage": "./assets/images/adaptive-icon-monochrome.png",
@@ -138,7 +138,20 @@
     },
     "extra": {
       "eas": {
-        "projectId": "1e80e507-8b8e-4ee9-896a-a81a420df331"
+        "projectId": "1e80e507-8b8e-4ee9-896a-a81a420df331",
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "PickarsLiveActivity",
+                  "bundleIdentifier": "com.pickars.app.PickarsLiveActivity",
+                  "entitlements": {}
+                }
+              ]
+            }
+          }
+        }
       }
     },
     "owner": "boring-thinkers",
