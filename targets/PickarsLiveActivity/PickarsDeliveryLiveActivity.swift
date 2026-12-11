@@ -83,69 +83,67 @@ struct LockScreenCard: View {
   let attributes: PickarsDeliveryAttributes
   let state: PickarsDeliveryState
 
+  // iOS caps the Lock Screen card at ~160 pt, so: four short rows, tight padding.
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      // Brand + plate
+    VStack(alignment: .leading, spacing: 10) {
+      // Icon + headline + plate (or tracking code)
       HStack(spacing: 10) {
-        AppIcon(size: 30)
-        Text("Pickars")
-          .font(Lufga.semibold(15))
+        AppIcon(size: 26)
+        Text(state.headline)
+          .font(Lufga.bold(16))
           .foregroundStyle(.white)
-        Spacer(minLength: 6)
+          .lineLimit(1)
+          .minimumScaleFactor(0.8)
+        Spacer(minLength: 4)
         // The plate when there's a rider; otherwise (the Riders app) the tracking code.
         if let plate = state.riderPlate?.isEmpty == false ? state.riderPlate : attributes.trackingId {
           Text(plate.uppercased())
-            .font(Lufga.bold(13))
-            .tracking(1.1)
+            .font(Lufga.bold(11))
+            .tracking(0.9)
             .lineLimit(1)
             .fixedSize()
             .foregroundStyle(.white)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(faint))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.white.opacity(0.18), lineWidth: 1))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(faint))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.white.opacity(0.18), lineWidth: 1))
         }
       }
 
-      // Headline + detail
-      VStack(alignment: .leading, spacing: 4) {
-        Text(state.headline)
-          .font(Lufga.bold(21))
+      // Rider (or detail) + price
+      HStack(spacing: 8) {
+        Text(riderLine ?? secondLine ?? "")
+          .font(Lufga.medium(13))
+          .foregroundStyle(.white.opacity(0.8))
+          .lineLimit(1)
+        Spacer(minLength: 6)
+        if let price = state.priceLabel {
+          PricePill(price: price, paid: state.isPaid == true)
+        }
+      }
+
+      RideTrack(stage: state.stage, draft: state.draftCompletion)
+
+      // Route on one line, under the two ends of the track
+      HStack(spacing: 8) {
+        Text(shortAddress(attributes.pickupAddress))
+          .font(Lufga.medium(11))
+          .foregroundStyle(soft)
+          .lineLimit(1)
+        Spacer(minLength: 8)
+        Text(dropText)
+          .font(Lufga.medium(11))
           .foregroundStyle(.white)
           .lineLimit(1)
-          .minimumScaleFactor(0.75)
-        if let line = secondLine {
-          Text(line)
-            .font(Lufga.regular(13))
-            .foregroundStyle(soft)
-            .lineLimit(1)
-        }
       }
-
-      // Rider + price
-      if hasRiderOrPrice {
-        HStack(spacing: 8) {
-          if let rider = riderLine {
-            Text(rider)
-              .font(Lufga.medium(13))
-              .foregroundStyle(.white.opacity(0.85))
-              .lineLimit(1)
-          }
-          Spacer(minLength: 6)
-          if let price = state.priceLabel {
-            PricePill(price: price, paid: state.isPaid == true)
-          }
-        }
-      }
-
-      VStack(spacing: 9) {
-        RideTrack(stage: state.stage, draft: state.draftCompletion)
-        RouteEnds(attributes: attributes)
-      }
-      .padding(.top, 2)
     }
-    .padding(.horizontal, 18)
-    .padding(.vertical, 16)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 13)
+  }
+
+  private var dropText: String {
+    let d = shortAddress(attributes.dropoffAddress)
+    return attributes.stopCount > 1 && attributes.deliveryMode != "multi_pickup" ? "\(d) +\(attributes.stopCount - 1)" : d
   }
 
   /// The server's detail, unless it only repeats the rider line below it.
@@ -163,9 +161,6 @@ struct LockScreenCard: View {
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
   }
 
-  private var hasRiderOrPrice: Bool {
-    riderLine != nil || state.priceLabel != nil
-  }
 }
 
 // MARK: - Dynamic Island pieces
@@ -217,33 +212,33 @@ private struct RideTrack: View {
   var body: some View {
     let p: Double = stage == .draft ? Swift.max(0.05, Swift.min(1.0, draft ?? 0.05)) : stage.progress
     GeometryReader { geo in
-      let end: CGFloat = 20
-      let badgeW: CGFloat = 28
+      let end: CGFloat = 16
+      let badgeW: CGFloat = 24
       let w: CGFloat = Swift.max(CGFloat(0), geo.size.width - end / CGFloat(2))
       let x: CGFloat = w * CGFloat(p)
       let maxX: CGFloat = geo.size.width - end - badgeW + CGFloat(2)
       let centred: CGFloat = x - badgeW / CGFloat(2)
       let badgeX: CGFloat = Swift.min(Swift.max(CGFloat(0), centred), maxX)
       ZStack(alignment: .leading) {
-        Capsule().fill(faint).frame(width: w, height: 5)
+        Capsule().fill(faint).frame(width: w, height: 4)
         Capsule()
           .fill(stage == .cancelled ? soft : pickarsRed)
-          .frame(width: max(5, x), height: 5)
+          .frame(width: max(4, x), height: 4)
         Circle()
-          .strokeBorder(stage == .delivered ? Color.white : pickarsRed, lineWidth: 5)
+          .strokeBorder(stage == .delivered ? Color.white : pickarsRed, lineWidth: 4)
           .background(Circle().fill(cardBlack))
           .frame(width: end, height: end)
           .offset(x: geo.size.width - end)
         RoundedRectangle(cornerRadius: 7, style: .continuous)
           .fill(Color.white)
-          .frame(width: badgeW, height: 16)
+          .frame(width: badgeW, height: 14)
           .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(cardBlack, lineWidth: 2.5))
           .offset(x: badgeX)
           .opacity(stage == .delivered || stage == .cancelled ? 0 : 1)
       }
-      .frame(height: 22)
+      .frame(height: 18)
     }
-    .frame(height: 22)
+    .frame(height: 18)
   }
 }
 
@@ -278,12 +273,12 @@ private struct PricePill: View {
   let paid: Bool
   var body: some View {
     HStack(spacing: 5) {
-      Text(price).font(Lufga.bold(14))
+      Text(price).font(Lufga.bold(13))
       Text(paid ? "Paid" : "Due").font(Lufga.medium(10)).opacity(0.75)
     }
     .foregroundStyle(paid ? cardBlack : .white)
-    .padding(.horizontal, 10)
-    .padding(.vertical, 5)
+    .padding(.horizontal, 9)
+    .padding(.vertical, 4)
     .background(Capsule().fill(paid ? Color.white : pickarsRed))
   }
 }
