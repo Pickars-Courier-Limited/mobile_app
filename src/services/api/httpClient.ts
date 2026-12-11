@@ -88,6 +88,15 @@ httpClient.interceptors.response.use(
     const originalRequest = error.config;
     const isUserNotFound = error.response?.data?.message?.includes("User not found");
     const isUnauthorized = error.response?.status === 401;
+    if (error.response?.data?.code === "ACCOUNT_SUSPENDED") {
+      try {
+        await removeAuthToken();
+      } catch {}
+      try {
+        require("@/components/modals/AppAlert").showAlert("Account suspended", error.response.data.message);
+      } catch {}
+      return Promise.reject(error);
+    }
 
     if ((isUnauthorized || isUserNotFound) && !originalRequest?._retry) {
       console.log("🚨 Auto-Logout: Invalid session");

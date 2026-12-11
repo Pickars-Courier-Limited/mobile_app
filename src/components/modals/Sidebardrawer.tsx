@@ -90,6 +90,13 @@ const MENU_ITEMS = [
     route: "(sidebar)/ride_history",
   },
   {
+    key: "calls",
+    label: "Calls",
+    description: "Recent & missed calls",
+    icon: "call-outline" as const,
+    route: "(sidebar)/calls",
+  },
+  {
     key: "places",
     label: "Delivery Locations",
     description: "Your saved pickups & drop-offs",
@@ -522,7 +529,6 @@ export function SidebarDrawer({
 const styles = StyleSheet.create({
   overlayRoot: {
     zIndex: 50,
-    elevation: 50,
   },
   drawer: {
     position: "absolute",

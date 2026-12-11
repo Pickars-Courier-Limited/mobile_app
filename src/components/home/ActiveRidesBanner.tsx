@@ -12,6 +12,7 @@ import type { Ride } from "@/store/slices/rides/rides.types";
 import { useSocket } from "@/contexts/SocketContext";
 import { useCall } from "@/contexts/CallContext";
 import { useInAppCallsEnabled } from "@/services/calls/inAppCallSettings";
+import { PeerProfileSheet } from "@/components/profile/PeerProfileSheet";
 
 const RIDE_HISTORY_ROUTE = "/(sidebar)/ride_history";
 
@@ -68,6 +69,7 @@ function RideCard({
   onSeeAll: () => void;
 }) {
   const st = statusOf(ride);
+  const [showProfile, setShowProfile] = useState(false);
   const rider = ride.rider as any;
   const riderName =
     titleCase(`${rider?.firstName || ""} ${rider?.lastName || ""}`) ||
@@ -92,15 +94,29 @@ function RideCard({
       accessibilityLabel={`${st.label}. ${riderName}. Open ride`}
     >
       <View style={styles.row}>
-        {photo ? (
-          <Image source={{ uri: photo }} style={styles.avatar} />
-        ) : (
-          <View style={[styles.avatar, styles.avatarFallback]}>
-            <AppText size={14} weight="bold" color={WHITE}>
-              {riderName.charAt(0).toUpperCase()}
-            </AppText>
-          </View>
-        )}
+        <Pressable
+          onPress={() => setShowProfile(true)}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={`View ${riderName}'s profile`}
+        >
+          {photo ? (
+            <Image source={{ uri: photo }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, styles.avatarFallback]}>
+              <AppText size={14} weight="bold" color={WHITE}>
+                {riderName.charAt(0).toUpperCase()}
+              </AppText>
+            </View>
+          )}
+        </Pressable>
+        <PeerProfileSheet
+          visible={showProfile}
+          rideId={String(ride._id)}
+          fallbackName={riderName}
+          fallbackAvatar={photo || null}
+          onClose={() => setShowProfile(false)}
+        />
 
         <View style={styles.info}>
           <View style={styles.topLine}>

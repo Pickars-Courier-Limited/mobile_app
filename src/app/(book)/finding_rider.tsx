@@ -47,6 +47,7 @@ import { ParcelPhotosSheet } from "@/components/rides/ParcelPhotosSheet";
 import { SupportComposeSheet } from "@/components/support/SupportComposeSheet";
 import { reviewApi, supportApi, apiMessage, apiCode } from "@/services/api/support.api";
 import { useSocket } from "@/contexts/SocketContext";
+import { PeerProfileSheet } from "@/components/profile/PeerProfileSheet";
 import { useCall } from "@/contexts/CallContext";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
@@ -809,6 +810,7 @@ export default function FindingRider() {
   const inAppCallsEnabled = useInAppCallsEnabled();
   const params = useLocalSearchParams();
   const rideId = params.ride_id as string;
+  const [showRiderProfile, setShowRiderProfile] = useState(false);
   const useSocketHere = params?.useSocketHere;
   const { socket } = useSocket();
   const shouldConnectSocket = useSocketHere === "YES";
@@ -2326,10 +2328,20 @@ export default function FindingRider() {
               {/* Rider card */}
               {showRiderCard && (
                 <View style={styles.riderRow}>
+                  <Pressable
+                    onPress={() => setShowRiderProfile(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`View ${riderDisplayName}'s profile`}
+                    hitSlop={6}
+                    style={{ flexDirection: "row", alignItems: "center", flex: 1 }}
+                  >
                   <Image source={riderImageSource} style={styles.riderAvatar} />
                   <View style={{ flex: 1, marginLeft: 14 }}>
                     <AppText size={17} weight="bold" color={tc("#fff")}>
                       {riderDisplayName}
+                    </AppText>
+                    <AppText size={12} color={tc("rgba(255,255,255,0.7)")} style={{ marginTop: 2 }}>
+                      Tap to view profile
                     </AppText>
                     {riderSource?.plateNumber && (
                       <View style={{ marginTop: 2 }}>
@@ -2359,6 +2371,7 @@ export default function FindingRider() {
                       </View>
                     )}
                   </View>
+                  </Pressable>
 
                   {/* Chat & calls close when the ride ends (server enforces too). */}
                   {!isCompleted && !isCancelled && (
@@ -3167,6 +3180,13 @@ export default function FindingRider() {
           </Animated.View>
         </KeyboardAvoidingView>
       </Modal>
+      <PeerProfileSheet
+        visible={showRiderProfile}
+        rideId={rideId || null}
+        fallbackName={riderDisplayName}
+        fallbackAvatar={riderSource?.imageUrl || null}
+        onClose={() => setShowRiderProfile(false)}
+      />
     </View>
   );
 }
@@ -3297,11 +3317,6 @@ const styles = themedSheet({
   railNodeActive: {
     borderColor: ACCENT,
     borderWidth: 2,
-    shadowColor: ACCENT,
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 3,
   },
   railActiveCore: { width: 8, height: 8, borderRadius: 4, backgroundColor: ACCENT },
   railNow: { marginTop: 4, paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6 },

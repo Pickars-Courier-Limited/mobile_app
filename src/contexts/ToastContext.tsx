@@ -46,13 +46,10 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({
 
   const addToast = useCallback(
     (message: string, type: "success" | "error", title?: string) => {
-      const id = Date.now();
-      setToasts((prev) => [...prev, { id, message, type, title }]);
-
-      // Auto-remove after 3 seconds (matches the Toast component animation)
-      setTimeout(() => {
-        removeToast(id);
-      }, 3300);
+      const id = Date.now() + Math.random();
+      // One at a time: a new toast replaces the one showing.
+      setToasts([{ id, message, type, title }]);
+      setTimeout(() => removeToast(id), 6000); // safety net; the toast removes itself
     },
     [removeToast]
   );
@@ -70,6 +67,7 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({
             message={toast.message}
             type={toast.type}
             title={toast.title}
+            onHide={() => removeToast(toast.id)}
           />
         ))}
       </View>

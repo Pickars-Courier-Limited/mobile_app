@@ -104,7 +104,8 @@ const useGlassShadow = (flat?: boolean): ViewStyle => {
   // glass view. (shadow* props on a transparent view make iOS re-render the
   // shadow from the content every frame — the "cannot calculate shadow
   // efficiently" warning — and Android elevation needs a solid background.)
-  return { boxShadow: isDark ? "0px 8px 18px rgba(0,0,0,0.45)" : "0px 8px 18px rgba(0,0,0,0.14)" };
+  void isDark;
+  return {}; // No drop shadows on glass: flat, clean look.
 };
 
 /** A static glass container (pills, cards). */

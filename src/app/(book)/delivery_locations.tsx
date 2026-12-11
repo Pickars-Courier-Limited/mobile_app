@@ -1156,7 +1156,6 @@ export default function DeliveryLocationsScreen() {
                           borderColor: theme.border,
                           borderWidth: 1,
                           zIndex: 3000,
-                          elevation: 12,
                         },
                       }}
                     />
@@ -1432,7 +1431,6 @@ function PickupStopCard({
               borderColor: theme.border,
               borderWidth: 1,
               zIndex: zIndex + 1000,
-              elevation: 14,
             },
           }}
         />
@@ -1658,7 +1656,6 @@ function DestinationCard({
               borderColor: theme.border,
               borderWidth: 1,
               zIndex: zIndex + 1000,
-              elevation: 14,
             },
           }}
         />

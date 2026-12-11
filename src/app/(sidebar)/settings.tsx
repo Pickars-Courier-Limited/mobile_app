@@ -18,6 +18,7 @@ import {
   Phone,
   ShieldCheck,
   Smartphone,
+  Cake,
   Sun,
   Wallet,
 } from "lucide-react-native";
@@ -48,6 +49,10 @@ import {
   useLiveActivitySetting,
 } from "@/services/liveActivity";
 import { requestBugReport } from "@/services/diagnostics/bugReportBus";
+import { BirthdaySheet } from "@/components/birthday/BirthdaySheet";
+import { birthdayApi, type BirthdayStatus } from "@/services/api/birthday.api";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const DEFAULT_AVATAR = require("../../../assets/images/rider.png");
 
@@ -67,6 +72,14 @@ export default function SettingsPage() {
   );
   const [savingMarketing, setSavingMarketing] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [birthdayOpen, setBirthdayOpen] = useState(false);
+  const [bday, setBday] = useState<BirthdayStatus | null>(null);
+  const birthday = bday?.birthday ?? null;
+  useFocusEffect(
+    useCallback(() => {
+      birthdayApi.status().then(setBday).catch(() => undefined);
+    }, [])
+  );
   const [deliveryPin, setDeliveryPin] = useState<boolean>(profile?.requireDeliveryPin === true);
   const [savingPin, setSavingPin] = useState(false);
   const [shakeOn, setShakeOn] = useShakeToReportSetting();
@@ -294,6 +307,12 @@ export default function SettingsPage() {
             }
           />
           <Row
+            icon={ic(Cake)}
+            label="Birthday"
+            value={birthday ? `${birthday.day} ${MONTHS[birthday.month - 1]}` : "Add"}
+            onPress={() => setBirthdayOpen(true)}
+          />
+          <Row
             icon={ic(Smartphone)}
             label="Devices"
             value="Signed in"
@@ -414,6 +433,13 @@ export default function SettingsPage() {
           setConfirmLogout(false);
           logout().catch(() => router.replace("/(auth)/login"));
         }}
+      />
+      <BirthdaySheet
+        visible={birthdayOpen}
+        initial={birthday}
+        offer={bday?.offer}
+        onClose={() => setBirthdayOpen(false)}
+        onSaved={setBday}
       />
     </View>
   );

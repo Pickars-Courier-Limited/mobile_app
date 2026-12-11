@@ -19,7 +19,7 @@ export function BlurBackdrop({
   const c = modalColors(isDark);
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { opacity: opacity ?? 1 }]}>
-      <BlurView style={StyleSheet.absoluteFill} intensity={c.blur} tint={c.blurTint} />
+      <BlurView style={StyleSheet.absoluteFill} intensity={c.blur} tint={c.blurTint} blurMethod="dimezisBlurViewSdk31Plus" />
       <Pressable
         style={[StyleSheet.absoluteFill, { backgroundColor: c.dim }]}
         onPress={onPress}

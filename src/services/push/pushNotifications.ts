@@ -21,7 +21,9 @@ const PUSH_TOKEN_KEY = "pr_expoPushToken";
 let tokenPromise: Promise<string | null> | null = null;
 
 const fetchExpoPushToken = async (): Promise<string | null> => {
-  if (!Device.isDevice) {
+  // The iOS Simulator can't get a push token; Android emulators with Google
+  // Play services can (calls ring on them like on a phone).
+  if (!Device.isDevice && Platform.OS === "ios") {
     console.log("ℹ️ Push notifications need a physical device.");
     return null;
   }

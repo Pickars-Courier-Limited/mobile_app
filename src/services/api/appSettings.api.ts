@@ -19,6 +19,9 @@ type AdminSettings = {
   /** Surge pricing (× multiplier on every fare) — applied to new quotes and bookings. */
   surge?: { active: boolean; multiplier?: number };
   canToggleSurge?: boolean;
+  /** Customers see riders' star ratings. */
+  driverRatings?: { visible: boolean };
+  canToggleDriverRatings?: boolean;
 };
 
 export const appSettingsApi = {
@@ -38,6 +41,10 @@ export const appSettingsApi = {
   setSurgePricing: (active: boolean) =>
     httpClient
       .put<{ surge: { active: boolean; multiplier?: number } }>("/api/v1/app-settings/surge", { active })
+      .then((r) => r.data),
+  setDriverRatingsVisible: (visible: boolean) =>
+    httpClient
+      .put<{ driverRatings: { visible: boolean } }>("/api/v1/app-settings/driver-ratings", { visible })
       .then((r) => r.data),
   setDispatcher: (active: boolean) =>
     httpClient

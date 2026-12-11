@@ -1,6 +1,7 @@
 import { FadeInUp } from "@/theme/animations";
 import { GlassBackButton } from "@/components/ui/GlassBackButton";
 import { tbg, tc, themedSheet } from "@/theme/themedSheet";
+import Svg, { Circle } from "react-native-svg";
 import React, { useEffect, useState, useCallback } from "react";
 import {
   View,
@@ -610,6 +611,37 @@ function EditProfileModal({
 // ────────────────────────────────────────────────
 // Main Profile Page
 // ────────────────────────────────────────────────
+/** Thin ring that fills as the photo uploads, with the % in the middle. */
+function UploadRing({ progress }: { progress: number }) {
+  const size = 96;
+  const stroke = 3;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const p = Math.max(0.02, Math.min(1, progress || 0));
+  return (
+    <View style={{ width: "100%", height: "100%", alignItems: "center", justifyContent: "center" }}>
+      <Svg width="100%" height="100%" viewBox={`0 0 ${size} ${size}`} style={StyleSheet.absoluteFill}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke="rgba(255,255,255,0.25)" strokeWidth={stroke} fill="none" />
+        <Circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          stroke="#FFFFFF"
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${c} ${c}`}
+          strokeDashoffset={c * (1 - p)}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </Svg>
+      <AppText size={13} weight="bold" color={"#FFFFFF"}>
+        {progress >= 1 ? "Saving" : `${Math.round(p * 100)}%`}
+      </AppText>
+    </View>
+  );
+}
+
 export default function ProfilePage() {
   const { theme, isDark } = useTheme();
   const router = useRouter();
@@ -867,14 +899,7 @@ export default function ProfilePage() {
                   />
                   {avatarBusy && (
                     <View style={styles.avatarBusy}>
-                      <ActivityIndicator color={tc("#FFFFFF")} size="small" />
-                      <AppText
-                        size={10}
-                        color={tc("#FFFFFF")}
-                        style={{ marginTop: 2 }}
-                      >
-                        {Math.round(avatarProgress * 100)}%
-                      </AppText>
+                      <UploadRing progress={avatarProgress} />
                     </View>
                   )}
                 </Pressable>

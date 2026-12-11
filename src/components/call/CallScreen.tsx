@@ -19,7 +19,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import type { CallState } from "@/services/call/callTypes";
 
@@ -36,7 +36,7 @@ interface Props {
   minimized?: boolean;
 }
 
-const BACKDROP = require("../../../assets/images/rider.png");
+const BACKDROP = require("../../../assets/images/calls/callbg.png");
 
 const C = {
   black: "#000000",
@@ -215,6 +215,9 @@ export function CallScreen({
             : onHangup("back button")
       }
     >
+      {/* A Modal is outside the app's SafeAreaProvider on iOS: without its own
+          provider the insets are 0 and the top bar runs under the status bar. */}
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <StatusBar barStyle="light-content" />
       <View style={s.root}>
         <Image source={BACKDROP} resizeMode="cover" style={s.backdrop} />
@@ -233,20 +236,10 @@ export function CallScreen({
                 {status}
               </Text>
             </View>
-            {inCall ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={phase === "outgoing" ? "Cancel call" : "End call"}
-                onPress={() => onHangup("top end button")}
-                style={[s.topBtn, { backgroundColor: C.white }]}
-              >
-                <Ionicons name="call" size={18} color={C.black} style={s.hangIcon} />
-              </Pressable>
-            ) : (
-              <View style={s.topBtn}>
-                <Ionicons name="lock-closed" size={16} color={C.white} />
-              </View>
-            )}
+            {/* Encrypted call (WebRTC audio is end-to-end encrypted with DTLS-SRTP). */}
+            <View style={s.topBtn} accessible accessibilityLabel="Encrypted call">
+              <Ionicons name="lock-closed" size={16} color={C.white} />
+            </View>
           </View>
 
           {/* middle: who */}
@@ -300,15 +293,16 @@ export function CallScreen({
                 <RoundButton
                   label={phase === "outgoing" ? "Cancel call" : "End call"}
                   onPress={() => onHangup("end button")}
-                  active
+                  style={{ backgroundColor: "#FF0000" }}
                 >
-                  <Ionicons name="call" size={22} color={C.black} style={s.hangIcon} />
+                  <Ionicons name="call" size={22} color={C.white} style={s.hangIcon} />
                 </RoundButton>
               </View>
             ) : null}
           </View>
         </SafeAreaView>
       </View>
+      </SafeAreaProvider>
     </Modal>
   );
 }

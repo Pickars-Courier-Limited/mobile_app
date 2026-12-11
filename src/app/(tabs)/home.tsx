@@ -22,6 +22,7 @@ import { AppText } from "@/components/texts/AppText";
 import { SidebarDrawer } from "@/components/modals/Sidebardrawer";
 import { LiquidGlassButton } from "@/components/ui/LiquidGlass";
 import { ActiveRidesBanner } from "@/components/home/ActiveRidesBanner";
+import { BirthdayPrompt } from "@/components/birthday/BirthdaySheet";
 import { SupportHubSheet } from "@/components/support/SupportHubSheet";
 import { supportApi } from "@/services/api/support.api";
 import { BottomPrompt } from "@/components/modals/BottomPrompt";
@@ -432,15 +433,6 @@ export default function PickarsHomeScreen() {
               size={20}
               color={colors.textPrimary}
             />
-            <View
-              style={[
-                styles.notiDot,
-                {
-                  backgroundColor: colors.accent,
-                  borderColor: colors.bg,
-                },
-              ]}
-            />
           </LiquidGlassButton>
         </View>
       </View>
@@ -455,6 +447,7 @@ export default function PickarsHomeScreen() {
 
       {/* ONGOING RIDES */}
       <ActiveRidesBanner colors={colors} style={styles.activeRides} />
+      <BirthdayPrompt />
 
       {/* RECENTER BUTTON */}
       <LiquidGlassButton
