@@ -15,6 +15,8 @@ export interface AdminRider {
   vehicleColor: string;
   online: boolean;
   suspended: boolean;
+  /** Only verified riders get offered rides. */
+  verified: boolean;
   suspendedReason: string;
   rating: number;
   ratings: number;

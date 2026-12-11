@@ -219,6 +219,7 @@ function RiderEditor({ rider, onClose, onSaved }: { rider: AdminRider | "new" | 
             <Text style={[s.rowTitle, { color: c.theme.text, fontSize: 17 }]}>{name(r)}</Text>
             <View style={{ flexDirection: "row", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
               {r.suspended ? <Pill text="Suspended" color={RED} /> : r.online ? <Pill text="Online" color={GREEN} /> : <Pill text="Offline" color="#71717A" />}
+              {!r.verified ? <Pill text="Not verified" color={AMBER} /> : null}
               <Pill text={`★ ${r.rating ? r.rating.toFixed(1) : "–"} (${r.ratings})`} color={AMBER} />
             </View>
           </View>
@@ -247,6 +248,26 @@ function RiderEditor({ rider, onClose, onSaved }: { rider: AdminRider | "new" | 
       <Field label="Vehicle name" value={f.vehicleName || ""} onChange={set("vehicleName")} />
       <View style={{ marginTop: 18, gap: 10 }}>
         <Btn label={isNew ? "Add rider" : "Save changes"} onPress={save} busy={busy === "save"} />
+        {r && !r.verified ? (
+          <Btn
+            tone="green"
+            label="Verify rider (lets them take rides)"
+            busy={busy === "verify"}
+            onPress={async () => {
+              setBusy("verify");
+              try {
+                await adminPeopleApi.updateRider(r.id, { verified: true });
+                toast.addToast(`${name(r)} can now take rides.`, "success", "Rider verified");
+                onSaved();
+                onClose();
+              } catch (e: any) {
+                toast.addToast(e.message, "error");
+              } finally {
+                setBusy(null);
+              }
+            }}
+          />
+        ) : null}
         {r ? (
           <View style={{ flexDirection: "row", gap: 10 }}>
             <Btn flex tone={r.suspended ? "green" : "ghost"} label={r.suspended ? "Unsuspend" : "Suspend"} onPress={suspend} busy={busy === "suspend"} />
@@ -443,7 +464,7 @@ export function RidersPanel() {
                     {r.phoneNumber} · {r.plateNumber || "No plate"}
                   </Text>
                 </View>
-                {r.suspended ? <Pill text="Suspended" color={RED} /> : r.online ? <Pill text="Online" color={GREEN} /> : null}
+                {r.suspended ? <Pill text="Suspended" color={RED} /> : !r.verified ? <Pill text="Not verified" color={AMBER} /> : r.online ? <Pill text="Online" color={GREEN} /> : null}
                 <Ionicons name="chevron-forward" size={16} color={c.theme.muted} />
               </Pressable>
             ))}

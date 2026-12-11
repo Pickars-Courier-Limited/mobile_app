@@ -7,6 +7,7 @@ import { FadeInUp } from "@/theme/animations";
  * to Paystack. Coins and the voucher are held while Paystack is open and given
  * back if the payment fails or the user closes the sheet.
  */
+import { getAuthToken } from "@/services/storage/authStorage";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -212,8 +213,10 @@ export default function PaymentPage() {
   const verify = async (p: Pending) => {
     setVerifying(true);
     try {
+      const token = await getAuthToken().catch(() => null);
       const res = await fetch(
         `${BaseUrl}/api/payment/verify-payment/${rideId}?trxref=${p.reference}&reference=${p.reference}`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} },
       );
       const data = await res.json().catch(() => ({}));
       if (data?.success && data?.updatedRide) {
