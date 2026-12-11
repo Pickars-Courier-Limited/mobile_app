@@ -97,13 +97,8 @@ const short = (address: string) => String(address || "").split(",")[0];
 /** Notification text allows simple HTML; keep user text from being read as tags. */
 const esc = (t: string) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Same shape as the iOS card: "Arriving in 4 minutes", then plate · rider · vehicle, then price. */
-const titleFor = (state: DeliveryActivityState) => {
-  const done = state.stage === "delivered" || state.stage === "cancelled";
-  const mins = state.etaAt && state.etaAt > Date.now() ? Math.max(1, Math.round((state.etaAt - Date.now()) / 60000)) : state.etaMinutes;
-  if (!done && mins) return mins <= 1 ? "Arriving now" : `Arriving in ${mins} minutes`;
-  return state.headline;
-};
+/** Same details as the iOS card: the stage headline, then plate · rider · vehicle, route and price. No arrival times. */
+const titleFor = (state: DeliveryActivityState) => state.headline;
 
 const bodyFor = (attrs: DeliveryActivityAttributes, state: DeliveryActivityState) => {
   const plate = state.riderPlate ? `<b>${esc(String(state.riderPlate).toUpperCase())}</b>` : "";
@@ -124,7 +119,6 @@ const display = async (
   await ensureChannels();
   const { default: api, AndroidStyle, AndroidVisibility, AndroidCategory } = n;
   const { body, route, price } = bodyFor(attrs, state);
-  const etaFuture = !!state.etaAt && state.etaAt > Date.now();
   const finished = state.stage === "delivered" || state.stage === "cancelled";
   const title = `<b>${esc(opts.alert?.title ?? titleFor(state))}</b>`;
 
@@ -145,10 +139,6 @@ const display = async (
       ongoing: !opts.final,
       autoCancel: !!opts.final,
       onlyAlertOnce: !opts.alert,
-      showTimestamp: etaFuture,
-      ...(etaFuture
-        ? { timestamp: state.etaAt!, showChronometer: true, chronometerDirection: "down" as const }
-        : {}),
       progress: finished ? undefined : { max: 100, current: progressFor(state) },
       style: { type: AndroidStyle.BIGTEXT, text: [opts.alert ? esc(opts.alert.body) : body, route, price].filter(Boolean).join("<br/>") },
       pressAction: { id: "default", launchActivity: "default" },
