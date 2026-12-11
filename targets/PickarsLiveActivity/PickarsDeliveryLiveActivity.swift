@@ -215,12 +215,15 @@ private struct RideTrack: View {
   let draft: Double?
 
   var body: some View {
-    let p = stage == .draft ? max(0.05, min(1, draft ?? 0.05)) : stage.progress
+    let p: Double = stage == .draft ? Swift.max(0.05, Swift.min(1.0, draft ?? 0.05)) : stage.progress
     GeometryReader { geo in
       let end: CGFloat = 20
       let badgeW: CGFloat = 28
-      let w = max(0, geo.size.width - end / 2)
-      let x = w * p
+      let w: CGFloat = Swift.max(CGFloat(0), geo.size.width - end / CGFloat(2))
+      let x: CGFloat = w * CGFloat(p)
+      let maxX: CGFloat = geo.size.width - end - badgeW + CGFloat(2)
+      let centred: CGFloat = x - badgeW / CGFloat(2)
+      let badgeX: CGFloat = Swift.min(Swift.max(CGFloat(0), centred), maxX)
       ZStack(alignment: .leading) {
         Capsule().fill(faint).frame(width: w, height: 5)
         Capsule()
@@ -235,7 +238,7 @@ private struct RideTrack: View {
           .fill(Color.white)
           .frame(width: badgeW, height: 16)
           .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(cardBlack, lineWidth: 2.5))
-          .offset(x: min(max(0, x - badgeW / 2), geo.size.width - end - badgeW + 2))
+          .offset(x: badgeX)
           .opacity(stage == .delivered || stage == .cancelled ? 0 : 1)
       }
       .frame(height: 22)
